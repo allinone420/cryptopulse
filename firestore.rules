@@ -48,46 +48,8 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isSignedIn() && !isBanned();
-      allow list: if isAdmin() || (isSignedIn() && !isBanned() && (resource.data.uid == request.auth.uid || request.query.limit <= 100));
-      
-      allow create: if isSignedIn() && 
-                      isOwner(userId) && 
-                      isValidId(userId) &&
-                      isValidUser(incoming()) &&
-                      incoming().uid == request.auth.uid &&
-                      incoming().status == 'active';
-
-      allow update: if isSignedIn() && (
-        isAdmin() || (
-          isOwner(userId) && 
-          !isBanned() &&
-          isValidUser(incoming()) &&
-          // Immortals
-          incoming().uid == existing().uid &&
-          incoming().telegramId == existing().telegramId &&
-          incoming().referralCode == existing().referralCode &&
-          // Anti-Cheat: Max coin gain per sync (Capped at 50M to accommodate offline passive mining accumulation & reward claims)
-          (incoming().coins <= existing().coins + 50000000) &&
-          // State transition integrity: allow any legitimate game action keys
-          incoming().diff(existing()).affectedKeys().hasAny([
-            'coins', 'totalCoins', 'energy', 'maxEnergy', 'level', 'passiveIncomeRate',
-            'lastActive', 'lastEnergyUpdate', 'lastPassiveIncomeUpdate', 'lastDailyReward',
-            'dailyStreak', 'dailyCipher', 'dailyCombo', 'mineCards', 'boosts', 'completedTasks',
-            'walletAddress', 'verificationTxHash', 'isVerified', 'airdropScore', 'claimedTokens',
-            'stakedPositions', 'tonWallet', 'referredBy', 'referralCount', 'adCompletions', 'lastAdView',
-            'username', 'firstName', 'lastSync'
-          ])
-        ) || (
-          // Action: Referral Reward (Allow others to increment specific fields)
-          isSignedIn() && 
-          !isBanned() &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['referralCount', 'coins', 'totalCoins']) &&
-          incoming().referralCount == existing().referralCount + 1 &&
-          incoming().coins > existing().coins
-        )
-      );
-
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isOwner(userId);
       allow delete: if isAdmin();
     }
 

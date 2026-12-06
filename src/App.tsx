@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence, useMotionValue, useSpring, useTransform, animate } from 'framer-motion';
 import { useGame } from './hooks/useGame';
 import { Navigation, Header } from './components/Navigation';
-import { Zap, Coins, Users, Trophy, Wallet, CheckCircle2, ChevronRight, PlayCircle, Copy, Check, X, Pickaxe, Info, TrendingUp, Clock, Calendar, MessageSquare, LayoutGrid, Gift, Sparkles, Brain, ShieldCheck, Lock } from 'lucide-react';
+import { Zap, Coins, Users, Trophy, Wallet, CheckCircle2, ChevronRight, PlayCircle, Copy, Check, X, Pickaxe, Info, TrendingUp, Clock, Calendar, MessageSquare, LayoutGrid, Gift, Sparkles, Brain, ShieldCheck, Lock, AlertCircle } from 'lucide-react';
 import { TASKS, DAILY_REWARD_BASE, DAILY_REWARD_STEP, COINS_PER_TAP, BOT_USERNAME, LEVELS, MINE_CARDS, MineCard, MAX_CARD_LEVEL, DAILY_CIPHER_REWARD, DAILY_COMBO_REWARD, BOOST_COSTS, AIRDROP_CONFIG } from './lib/constants';
 import confetti from 'canvas-confetti';
 import WebApp from '@twa-dev/sdk';
@@ -87,9 +87,12 @@ export default function App() {
   const [showLevelUpSuccess, setShowLevelUpSuccess] = useState(false);
   const [upgradedLevelInfo, setUpgradedLevelInfo] = useState<any>(null);
   const [isUpgrading, setIsUpgrading] = useState(false);
+  const [upgradedCardInfo, setUpgradedCardInfo] = useState<any>(null);
+  const [isBuyingCard, setIsBuyingCard] = useState<string | null>(null);
   const [cipherInput, setCipherInput] = useState<string>('');
   const [cipherStatus, setCipherStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [copied, setCopied] = useState(false);
+  const [adAlertMessage, setAdAlertMessage] = useState<{ title: string; desc: string } | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [loadingLeaders, setLoadingLeaders] = useState(false);
   const [mineCategory, setMineCategory] = useState<'Nodes' | 'DeFi' | 'CoreTech' | 'Space'>('Nodes');
@@ -426,22 +429,9 @@ export default function App() {
     }
 
     if (adCooldown > 0) return;
-    if (typeof (window as any).show_10932949 !== 'function') {
-      alert("Ads SDK is loading, please try again in a moment.");
-      return;
-    }
-    
-    // Safety timeout
-    const adPromise = task.type === 'popup' 
-      ? (window as any).show_10932949('pop') 
-      : (window as any).show_10932949();
 
-    const timeoutPromise = new Promise((_, reject) => 
-      setTimeout(() => reject(new Error('Ad load timeout')), 60000)
-    );
-
-    Promise.race([adPromise, timeoutPromise]).then(() => {
-      // Reward user
+    // Trigger reward logic
+    const grantAdReward = () => {
       const now = Date.now();
       const updatedUser = {
         ...user,
@@ -456,7 +446,6 @@ export default function App() {
       
       setUser(updatedUser);
       
-      // Persist immediately
       try {
         const userRef = doc(db, 'users', user.uid);
         updateDoc(userRef, {
@@ -475,23 +464,37 @@ export default function App() {
         origin: { y: 0.7 },
         colors: ['#f3ba2f', '#ffffff']
       });
-
       hapticNotification('success');
-      
-      setAdCooldown(5);
-      const adTimer = setInterval(() => {
-        setAdCooldown(prev => {
-          if (prev <= 1) {
-            clearInterval(adTimer);
-            return 0;
-          }
-          return prev - 1;
+    };
+
+    if (typeof (window as any).show_10932949 === 'function') {
+      try {
+        const adPromise = task.type === 'popup' 
+          ? (window as any).show_10932949('pop') 
+          : (window as any).show_10932949();
+        
+        adPromise.then(() => {
+          // Successfully watched the ad!
+          grantAdReward();
+        }).catch(() => {
+          setAdAlertMessage({
+            title: "Ad Incomplete",
+            desc: "The advertisement was closed or blocked. You must watch the full ad without interruption to claim your reward."
+          });
         });
-      }, 1000);
-    }).catch((e: any) => {
-      console.error('Ad Error:', e);
-      hapticNotification('error');
-    });
+        return;
+      } catch (e) {
+        setAdAlertMessage({
+          title: "Ad Load Error",
+          desc: "Unable to load the advertisement. Please check your internet connection or disable your ad blocker."
+        });
+      }
+    } else {
+      setAdAlertMessage({
+        title: "Ad Blocker Detected",
+        desc: "An ad blocker (such as Brave Shield or uBlock) is active, or the Monetag Ads SDK failed to load. Please disable your ad blocker to watch ads and earn rewards."
+      });
+    }
   };
 
   const handleTap = (e: React.PointerEvent) => {
@@ -632,15 +635,24 @@ export default function App() {
       <div className="p-5 flex flex-col gap-8 pb-24 overflow-y-auto max-h-screen">
         {/* Daily Feature Cards */}
         <div className="grid grid-cols-3 gap-3">
-          <button 
-            onClick={() => setShowDaily(true)}
-            className="bg-card-bg border border-white/5 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 group active:scale-95 transition-all shadow-lg"
-          >
-            <div className="w-10 h-10 bg-accent-gold/10 rounded-xl flex items-center justify-center text-accent-gold group-hover:scale-110 transition-transform">
-              <Calendar size={20} />
-            </div>
-            <span className="text-[10px] font-black uppercase text-white tracking-widest leading-none">Daily Reward</span>
-          </button>
+          {(() => {
+            const lastClaim = user?.lastDailyReward || 0;
+            const claimedToday = lastClaim && new Date(lastClaim).toDateString() === new Date().toDateString();
+            return (
+              <button 
+                onClick={() => !claimedToday && setShowDaily(true)}
+                disabled={claimedToday}
+                className={`bg-card-bg border border-white/5 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 group transition-all shadow-lg ${claimedToday ? 'opacity-50 cursor-not-allowed' : 'active:scale-95'}`}
+              >
+                <div className="w-10 h-10 bg-accent-gold/10 rounded-xl flex items-center justify-center text-accent-gold group-hover:scale-110 transition-transform">
+                  <Calendar size={20} />
+                </div>
+                <span className="text-[10px] font-black uppercase text-white tracking-widest leading-none">
+                  {claimedToday ? 'Claimed' : 'Daily Reward'}
+                </span>
+              </button>
+            );
+          })()}
           
           <button 
             onClick={() => setShowCipher(true)}
@@ -992,12 +1004,32 @@ export default function App() {
               
               const canAfford = (user?.coins || 0) >= upgradeCost && !isMaxLevel;
 
+              const isThisBuying = isBuyingCard === card.id;
+
               return (
                 <div 
                   key={card.id}
                   id={`card-${card.id}`}
-                  onClick={() => {
-                      if (canAfford) buyCard(card.id);
+                  onClick={async () => {
+                      if (canAfford && !isBuyingCard) {
+                          setIsBuyingCard(card.id);
+                          try {
+                              await buyCard(card.id);
+                              setUpgradedCardInfo({
+                                  ...card,
+                                  newLevel: level + 1,
+                                  profitIncrease
+                              });
+                              
+                              // Celebratory Effects
+                              confetti({ particleCount: 120, spread: 60, origin: { y: 0.6 } });
+                              hapticNotification('success');
+                          } catch (err) {
+                              console.error("Card upgrade error:", err);
+                          } finally {
+                              setIsBuyingCard(null);
+                          }
+                      }
                   }}
                   className={`bg-[#151515] rounded-[24px] border border-white/5 p-4 flex flex-col gap-3 relative overflow-hidden shadow-md transition-all duration-100 select-none touch-manipulation ${isMaxLevel ? 'opacity-80' : 'active:scale-[0.97]'}`}
                 >
@@ -1416,6 +1448,97 @@ export default function App() {
                 className="w-full bg-accent-gold text-black py-4 rounded-2xl font-black uppercase text-sm tracking-widest shadow-xl shadow-accent-gold/30 active:scale-[0.98] transition-all"
               >
                 Awesome! 🚀
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Card Upgrade Success Surprise Popup */}
+      <AnimatePresence>
+        {upgradedCardInfo && (
+          <div 
+            onClick={() => setUpgradedCardInfo(null)}
+            className="fixed inset-0 z-[130] flex items-center justify-center bg-black/90 backdrop-blur-md p-4 animate-fadeIn"
+          >
+            <motion.div
+              onClick={(e) => e.stopPropagation()}
+              initial={{ scale: 0.8, opacity: 0, y: 30 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.8, opacity: 0, y: 30 }}
+              className="bg-card-bg w-full max-w-sm rounded-[32px] border border-accent-gold/40 p-6 flex flex-col items-center text-center shadow-2xl relative overflow-hidden"
+            >
+              <div className="absolute -top-12 -left-12 w-32 h-32 bg-accent-gold/20 rounded-full blur-2xl pointer-events-none"></div>
+              <div className="absolute -bottom-12 -right-12 w-32 h-32 bg-accent-gold/20 rounded-full blur-2xl pointer-events-none"></div>
+
+              <div className="w-24 h-24 bg-gradient-to-br from-accent-gold to-yellow-600 rounded-[32px] flex items-center justify-center text-black shadow-xl shadow-accent-gold/30 mb-4 animate-bounce">
+                <Pickaxe size={48} className="fill-black" />
+              </div>
+
+              <span className="text-[10px] font-black uppercase px-3 py-1 bg-accent-gold/20 text-accent-gold rounded-full border border-accent-gold/30 mb-2">
+                Card Upgraded!
+              </span>
+
+              <h2 className="text-2xl font-black italic text-white mb-1 uppercase tracking-wider">
+                {upgradedCardInfo.name}
+              </h2>
+              <p className="text-text-secondary text-xs mb-6">
+                Successfully upgraded to <span className="text-accent-gold font-bold">Level {upgradedCardInfo.newLevel}</span>! Your hourly profit has increased.
+              </p>
+
+              <div className="w-full bg-black/40 p-4 rounded-2xl border border-white/5 flex flex-col items-center mb-6">
+                <span className="text-[10px] text-text-secondary uppercase font-bold mb-1">Profit Per Hour Boost</span>
+                <span className="text-lg font-black text-accent-gold font-mono">+{upgradedCardInfo.profitIncrease.toLocaleString()} PPH</span>
+              </div>
+
+              <button 
+                onClick={() => setUpgradedCardInfo(null)}
+                className="w-full bg-accent-gold text-black py-4 rounded-2xl font-black uppercase text-sm tracking-widest shadow-xl shadow-accent-gold/30 active:scale-[0.98] transition-all"
+              >
+                Awesome! 🚀
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Ad Alert Modal */}
+      <AnimatePresence>
+        {adAlertMessage && (
+          <div 
+            onClick={() => setAdAlertMessage(null)}
+            className="fixed inset-0 z-[140] flex items-center justify-center bg-black/90 backdrop-blur-md p-4 animate-fadeIn"
+          >
+            <motion.div
+              onClick={(e) => e.stopPropagation()}
+              initial={{ scale: 0.8, opacity: 0, y: 30 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.8, opacity: 0, y: 30 }}
+              className="bg-card-bg w-full max-w-sm rounded-[32px] border border-red-500/30 p-6 flex flex-col items-center text-center shadow-2xl relative overflow-hidden"
+            >
+              <div className="absolute -top-12 -left-12 w-32 h-32 bg-red-500/10 rounded-full blur-2xl pointer-events-none"></div>
+              <div className="absolute -bottom-12 -right-12 w-32 h-32 bg-red-500/10 rounded-full blur-2xl pointer-events-none"></div>
+
+              <div className="w-20 h-20 bg-red-500/20 rounded-[28px] flex items-center justify-center text-red-500 border border-red-500/30 shadow-lg shadow-red-500/10 mb-4">
+                <AlertCircle size={40} />
+              </div>
+
+              <span className="text-[10px] font-black uppercase px-3 py-1 bg-red-500/20 text-red-400 rounded-full border border-red-500/30 mb-2">
+                Action Required
+              </span>
+
+              <h2 className="text-xl font-black italic text-white mb-2 uppercase tracking-wider">
+                {adAlertMessage.title}
+              </h2>
+              <p className="text-text-secondary text-xs leading-relaxed mb-6">
+                {adAlertMessage.desc}
+              </p>
+
+              <button 
+                onClick={() => setAdAlertMessage(null)}
+                className="w-full bg-[#f3ba2f] text-black py-4 rounded-2xl font-black uppercase text-sm tracking-widest shadow-xl shadow-[#f3ba2f]/20 active:scale-[0.98] transition-all"
+              >
+                I Understand
               </button>
             </motion.div>
           </div>
