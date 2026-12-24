@@ -2,17 +2,18 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence, useMotionValue, useSpring, useTransform, animate } from 'framer-motion';
 import { useGame } from './hooks/useGame';
 import { Navigation, Header } from './components/Navigation';
-import { Zap, Coins, Users, Trophy, Wallet, CheckCircle2, ChevronRight, PlayCircle, Copy, Check, X, Pickaxe, Info, TrendingUp, Clock, Calendar, MessageSquare, LayoutGrid, Gift, Sparkles, Brain, ShieldCheck, Lock, AlertCircle } from 'lucide-react';
-import { TASKS, DAILY_REWARD_BASE, DAILY_REWARD_STEP, COINS_PER_TAP, BOT_USERNAME, LEVELS, MINE_CARDS, MineCard, MAX_CARD_LEVEL, DAILY_CIPHER_REWARD, DAILY_COMBO_REWARD, BOOST_COSTS, AIRDROP_CONFIG } from './lib/constants';
+import { Zap, Coins, Users, Trophy, Wallet, CheckCircle2, ChevronRight, PlayCircle, Copy, Check, X, Pickaxe, Info, TrendingUp, Clock, Calendar, MessageSquare, LayoutGrid, Gift, Sparkles, Brain, ShieldCheck, Lock, AlertCircle, Cpu, Server, Shield, Database, Globe, Rocket, Satellite } from 'lucide-react';
+import { TASKS, DAILY_REWARD_BASE, DAILY_REWARD_STEP, getDailyStreakReward, COINS_PER_TAP, BOT_USERNAME, LEVELS, MINE_CARDS, MineCard, MAX_CARD_LEVEL, DAILY_CIPHER_REWARD, DAILY_COMBO_REWARD, BOOST_COSTS, AIRDROP_CONFIG, getCardUpgradeCost, getCardTotalProfit } from './lib/constants';
 import confetti from 'canvas-confetti';
 import WebApp from '@twa-dev/sdk';
 import { hapticFeedback, hapticNotification } from './lib/telegram';
 import { TonConnectButton, useTonConnectUI, useTonWallet } from '@tonconnect/ui-react';
 import { collection, query, orderBy, limit, getDocs, doc, updateDoc, increment } from 'firebase/firestore';
-import { db } from './lib/firebase';
+import { auth, db } from './lib/firebase';
 import { LeaderboardEntry, AdTask } from './types/game';
 import AdminPanel from './components/AdminPanel';
 import TokenLaunchHub from './components/TokenLaunchHub';
+import { IS_CLOUDFLARE_MODE, cfFetch, getTzOffsetMinutes } from './lib/cfApi';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('home');
@@ -93,10 +94,19 @@ export default function App() {
   const [cipherStatus, setCipherStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [copied, setCopied] = useState(false);
   const [adAlertMessage, setAdAlertMessage] = useState<{ title: string; desc: string } | null>(null);
+  const [upgradedBoostInfo, setUpgradedBoostInfo] = useState<any>(null);
+  const [showEnergyRefillSuccess, setShowEnergyRefillSuccess] = useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [loadingLeaders, setLoadingLeaders] = useState(false);
+  const lastLeadersFetchRef = useRef<number>(0);
   const [mineCategory, setMineCategory] = useState<'Nodes' | 'DeFi' | 'CoreTech' | 'Space'>('Nodes');
   const tapContainerRef = useRef<HTMLDivElement>(null);
+
+  const isSameDayTs = (ts?: number | null) =>
+    !!ts && new Date(ts).toDateString() === new Date().toDateString();
+  const isCipherCompletedToday = !!(user?.dailyCipher?.isCompleted && isSameDayTs(user?.dailyCipher?.lastUpdated));
+  const isComboClaimedToday = !!(user?.dailyCombo?.claimed && isSameDayTs(user?.dailyCombo?.lastUpdated));
+  const todayComboCards = isSameDayTs(user?.dailyCombo?.lastUpdated) ? (user?.dailyCombo?.cards || []) : [];
 
   // Simple Router based on path/search/hash
   useEffect(() => {
@@ -111,6 +121,51 @@ export default function App() {
       window.removeEventListener('hashchange', handlePathChange);
     };
   }, []);
+
+  // Anti-Theft, Anti-Copy & DevTools Deterrent for Game View
+  useEffect(() => {
+    if (isAdminPath) return;
+
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+
+    const handleDragStart = (e: DragEvent) => {
+      e.preventDefault();
+    };
+
+    const handleCopyOrCut = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      e.preventDefault();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      const isCtrlOrMeta = e.ctrlKey || e.metaKey;
+      if (
+        e.key === 'F12' ||
+        (isCtrlOrMeta && e.shiftKey && (key === 'i' || key === 'j' || key === 'c' || key === 'k')) ||
+        (isCtrlOrMeta && (key === 'u' || key === 's'))
+      ) {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener('contextmenu', handleContextMenu);
+    document.addEventListener('dragstart', handleDragStart);
+    document.addEventListener('copy', handleCopyOrCut);
+    document.addEventListener('cut', handleCopyOrCut);
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('contextmenu', handleContextMenu);
+      document.removeEventListener('dragstart', handleDragStart);
+      document.removeEventListener('copy', handleCopyOrCut);
+      document.removeEventListener('cut', handleCopyOrCut);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isAdminPath]);
 
   const handleAirdropVerification = async () => {
     if (!wallet && !tonConnectUI.account) {
@@ -180,20 +235,43 @@ export default function App() {
     }
   }, [user?.coins]);
 
-  // Fetch Leaderboard
+  // Fetch Leaderboard (cached for 3 minutes to conserve free-tier reads)
   useEffect(() => {
     if (activeTab === 'leaders') {
+      const now = Date.now();
+      if (leaderboard.length > 0 && now - lastLeadersFetchRef.current < 180000) {
+        return;
+      }
       const fetchLeaders = async () => {
         setLoadingLeaders(true);
         try {
-          const q = query(collection(db, 'users'), orderBy('coins', 'desc'), limit(50));
+          if (IS_CLOUDFLARE_MODE) {
+            const res = await cfFetch<{ leaderboard: LeaderboardEntry[] }>('/api/leaderboard', { token: null });
+            lastLeadersFetchRef.current = Date.now();
+            setLeaderboard(res.leaderboard || []);
+            return;
+          }
+          const q = query(collection(db, 'users'), orderBy('coins', 'desc'), limit(55));
           const snapshot = await getDocs(q);
-          const leaders = snapshot.docs.map(doc => ({
-            uid: doc.id,
-            username: doc.data().username || 'Anonymous',
-            coins: doc.data().coins || 0,
-            level: doc.data().level || 1
-          }));
+          const seenTg = new Set<number>();
+          const leaders: LeaderboardEntry[] = [];
+          for (const d of snapshot.docs) {
+            const data = d.data();
+            if (data.status === 'merged') continue;
+            const tgId = Number(data.telegramId || 0);
+            if (tgId > 0) {
+              if (seenTg.has(tgId)) continue;
+              seenTg.add(tgId);
+            }
+            leaders.push({
+              uid: d.id,
+              username: data.username || 'Anonymous',
+              coins: data.coins || 0,
+              level: data.level || 1
+            });
+            if (leaders.length >= 50) break;
+          }
+          lastLeadersFetchRef.current = Date.now();
           setLeaderboard(leaders);
         } catch (err) {
           console.error("Leaderboard fetch error:", err);
@@ -206,10 +284,33 @@ export default function App() {
   }, [activeTab]);
 
   const verifyTelegramJoin = async (taskId: string, reward: number) => {
-    if (!user) return;
+    if (!user || verifyingTask) return;
+    if (user.completedTasks?.includes(taskId)) {
+      alert("You have already received the reward for this task!");
+      return;
+    }
     setVerifyingTask(taskId);
+
+    if (IS_CLOUDFLARE_MODE) {
+      try {
+        const res = await cfFetch<{ reward: number; user: any }>('/api/action/task', {
+          method: 'POST',
+          body: { taskId }
+        });
+        if (res.user) setUser(res.user);
+        confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+        hapticNotification('success');
+        alert("Verification successful! Reward added.");
+      } catch (err: any) {
+        hapticNotification('error');
+        const channelDisplayName = settings?.tgChannelId || "@SatoCryp";
+        alert(err?.message || `Join failed or not verified. Please join ${channelDisplayName} channel first!`);
+      } finally {
+        setVerifyingTask(null);
+      }
+      return;
+    }
     
-    // Default success if no bot token (prevents locking user if admin config is incomplete)
     let isMember = true; 
 
     if (settings?.tgBotToken && settings?.tgChannelId) {
@@ -222,7 +323,6 @@ export default function App() {
           isMember = ['member', 'administrator', 'creator'].includes(status);
         } else {
           console.error("Telegram API Error:", data.description);
-          // If the bot token is invalid or bot is not in channel, we don't block the user but log it
           isMember = false;
         }
       } catch (err) {
@@ -230,34 +330,43 @@ export default function App() {
         isMember = false;
       }
     } else {
-      // If admin hasn't set anything, just let them pass for now
       isMember = true;
     }
 
     if (isMember) {
-      // Check if already completed to prevent double reward
-      if (user?.completedTasks?.includes(taskId)) {
+      let alreadyDone = false;
+      let nextTasks: string[] = [];
+      setUser((prev) => {
+        if (!prev) return prev;
+        if (prev.completedTasks?.includes(taskId)) {
+          alreadyDone = true;
+          return prev;
+        }
+        nextTasks = [...(prev.completedTasks || []), taskId];
+        return {
+          ...prev,
+          coins: prev.coins + reward,
+          totalCoins: prev.totalCoins + reward,
+          completedTasks: nextTasks
+        };
+      });
+
+      if (alreadyDone) {
         alert("You have already received the reward for this task!");
         setVerifyingTask(null);
         return;
       }
-
-      const updatedUser = {
-        ...user,
-        coins: user.coins + reward,
-        totalCoins: user.totalCoins + reward,
-        completedTasks: [...(user.completedTasks || []), taskId]
-      };
-      setUser(updatedUser);
       
-      try {
-        await updateDoc(doc(db, 'users', user.uid), {
-          coins: increment(reward),
-          totalCoins: increment(reward),
-          completedTasks: updatedUser.completedTasks
-        });
-      } catch (e) {
-        console.error("Failed to update task completion:", e);
+      if (auth?.currentUser?.uid === user.uid) {
+        try {
+          await updateDoc(doc(db, 'users', user.uid), {
+            coins: increment(reward),
+            totalCoins: increment(reward),
+            completedTasks: nextTasks
+          });
+        } catch (e) {
+          console.error("Failed to update task completion:", e);
+        }
       }
 
       confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
@@ -273,35 +382,68 @@ export default function App() {
   };
 
   const verifyInviteTask = async (taskId: string, reward: number, requiredCount: number) => {
-    if (!user) return;
+    if (!user || verifyingTask) return;
+    if (user.completedTasks?.includes(taskId)) {
+      alert("You have already received the reward for this task!");
+      return;
+    }
     setVerifyingTask(taskId);
+
+    if (IS_CLOUDFLARE_MODE) {
+      try {
+        const res = await cfFetch<{ reward: number; user: any }>('/api/action/task', {
+          method: 'POST',
+          body: { taskId }
+        });
+        if (res.user) setUser(res.user);
+        confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+        hapticNotification('success');
+        alert(`Milestone reached! ${(res.reward || reward).toLocaleString()} coins added.`);
+      } catch (err: any) {
+        hapticNotification('error');
+        alert(err?.message || `You need ${requiredCount} friends.`);
+      } finally {
+        setVerifyingTask(null);
+      }
+      return;
+    }
 
     const currentInvites = user.referralCount || 0;
 
     if (currentInvites >= requiredCount) {
-      // Check if already completed to prevent double reward
-      if (user?.completedTasks?.includes(taskId)) {
+      let alreadyDone = false;
+      let nextTasks: string[] = [];
+      setUser((prev) => {
+        if (!prev) return prev;
+        if (prev.completedTasks?.includes(taskId)) {
+          alreadyDone = true;
+          return prev;
+        }
+        nextTasks = [...(prev.completedTasks || []), taskId];
+        return {
+          ...prev,
+          coins: prev.coins + reward,
+          totalCoins: prev.totalCoins + reward,
+          completedTasks: nextTasks
+        };
+      });
+
+      if (alreadyDone) {
         alert("You have already received the reward for this task!");
         setVerifyingTask(null);
         return;
       }
-
-      const updatedUser = {
-        ...user,
-        coins: user.coins + reward,
-        totalCoins: user.totalCoins + reward,
-        completedTasks: [...(user.completedTasks || []), taskId]
-      };
-      setUser(updatedUser);
       
-      try {
-        await updateDoc(doc(db, 'users', user.uid), {
-          coins: increment(reward),
-          totalCoins: increment(reward),
-          completedTasks: updatedUser.completedTasks
-        });
-      } catch (e) {
-        console.error("Failed to update task completion:", e);
+      if (auth?.currentUser?.uid === user.uid) {
+        try {
+          await updateDoc(doc(db, 'users', user.uid), {
+            coins: increment(reward),
+            totalCoins: increment(reward),
+            completedTasks: nextTasks
+          });
+        } catch (e) {
+          console.error("Failed to update task completion:", e);
+        }
       }
 
       confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
@@ -390,8 +532,7 @@ export default function App() {
           last.getDate() === yesterday.getDate();
 
         if (!wasConsecutive) {
-          // Reset streak in local state to show correct info in modal
-          // The actual DB update happens on claim
+          // Reset streak in local state to show Day 1 cleanly in modal
           setUser(prev => prev ? ({ ...prev, dailyStreak: 0 }) : null);
         }
         
@@ -409,53 +550,87 @@ export default function App() {
 
 
   const watchAd = (task: AdTask) => {
-    if (!user || !settings?.adsEnabled) return;
+    if (!user || !settings?.adsEnabled || adCooldown > 0) return;
     
-    // Check daily limit for THIS specific ad
-    if (user.adCompletions && user.adCompletions[task.id]) {
-      try {
-        const last = new Date(user.adCompletions[task.id]);
-        const now = new Date();
-        const lastDateStr = last.toISOString().split('T')[0];
-        const nowDateStr = now.toISOString().split('T')[0];
-        
-        if (lastDateStr === nowDateStr) {
-          alert(`You have already watched "${task.title}" today. Come back tomorrow!`);
-          return;
-        }
-      } catch (e) {
-        // Fallback
-      }
+    // Check daily limit for THIS specific ad (local calendar day)
+    if (user.adCompletions && user.adCompletions[task.id] && isSameDayTs(user.adCompletions[task.id])) {
+      alert(`You have already watched "${task.title}" today. Come back tomorrow!`);
+      return;
     }
 
-    if (adCooldown > 0) return;
-
-    // Trigger reward logic
-    const grantAdReward = () => {
-      const now = Date.now();
-      const updatedUser = {
-        ...user,
-        coins: user.coins + task.reward,
-        totalCoins: user.totalCoins + task.reward,
-        lastAdView: now,
-        adCompletions: {
-          ...(user.adCompletions || {}),
-          [task.id]: now
+    setAdCooldown(5);
+    const cooldownTimer = setInterval(() => {
+      setAdCooldown(prev => {
+        if (prev <= 1) {
+          clearInterval(cooldownTimer);
+          return 0;
         }
-      };
-      
-      setUser(updatedUser);
-      
-      try {
-        const userRef = doc(db, 'users', user.uid);
-        updateDoc(userRef, {
-          coins: Math.floor(updatedUser.coins),
-          totalCoins: Math.floor(updatedUser.totalCoins),
-          lastAdView: updatedUser.lastAdView,
-          adCompletions: updatedUser.adCompletions
-        });
-      } catch (err) {
-        console.error("Failed to save ad reward:", err);
+        return prev - 1;
+      });
+    }, 1000);
+
+    // Trigger reward logic cleanly using functional state update so background passive income isn't clobbered
+    const grantAdReward = async () => {
+      if (IS_CLOUDFLARE_MODE) {
+        try {
+          const res = await cfFetch<{ reward: number; user: any }>('/api/action/ad', {
+            method: 'POST',
+            body: { adId: task.id, tzOffsetMinutes: getTzOffsetMinutes() }
+          });
+          if (res.user) setUser(res.user);
+          confetti({
+            particleCount: 100,
+            spread: 50,
+            origin: { y: 0.7 },
+            colors: ['#f3ba2f', '#ffffff']
+          });
+          hapticNotification('success');
+        } catch (err: any) {
+          console.error("Failed to save ad reward:", err);
+          if (err?.message) {
+            setAdAlertMessage({ title: "Ad Reward Notice", desc: err.message });
+          }
+        }
+        return;
+      }
+
+      const now = Date.now();
+      let nextCompletions: Record<string, number> = {};
+      let alreadyClaimed = false;
+
+      setUser((prev) => {
+        if (!prev) return prev;
+        if (prev.adCompletions?.[task.id] && isSameDayTs(prev.adCompletions[task.id])) {
+          alreadyClaimed = true;
+          return prev;
+        }
+        nextCompletions = {
+          ...(prev.adCompletions || {}),
+          [task.id]: now
+        };
+        return {
+          ...prev,
+          coins: prev.coins + task.reward,
+          totalCoins: prev.totalCoins + task.reward,
+          lastAdView: now,
+          adCompletions: nextCompletions
+        };
+      });
+
+      if (alreadyClaimed) return;
+
+      if (auth?.currentUser?.uid === user.uid) {
+        try {
+          const userRef = doc(db, 'users', user.uid);
+          await updateDoc(userRef, {
+            coins: increment(task.reward),
+            totalCoins: increment(task.reward),
+            lastAdView: now,
+            adCompletions: nextCompletions
+          });
+        } catch (err) {
+          console.error("Failed to save ad reward:", err);
+        }
       }
       
       confetti({
@@ -513,7 +688,8 @@ export default function App() {
       const y = e.clientY - rect.top;
 
       const currentLevel = LEVELS.find(l => l.level === user.level) || LEVELS[0];
-      const newTap = { id: Math.random() + performance.now(), x, y, value: currentLevel.tapValue };
+      const tapVal = currentLevel.tapValue * (user.boosts?.multiTap || 1);
+      const newTap = { id: Math.random() + performance.now(), x, y, value: tapVal };
       
       setTaps((prev) => [...prev, newTap]);
       setTimeout(() => {
@@ -558,16 +734,24 @@ export default function App() {
             className="w-[240px] h-[240px] bg-radial-[circle_at_center,_var(--color-bg-main)_0%,_#1c212b_100%] rounded-full flex items-center justify-center border-[12px] border-accent-gold shadow-[0_0_40px_rgba(243,186,47,0.1)] tap-button-shadow group relative overflow-hidden"
           >
             <div className="absolute inset-0 bg-accent-gold/5 group-active:opacity-20 transition-opacity" />
-            <div className="w-[160px] h-[160px] bg-[#363d4a] rounded-[40px] rotate-45 flex items-center justify-center overflow-hidden">
+            <div className="w-[160px] h-[160px] bg-[#363d4a] rounded-[40px] rotate-45 flex items-center justify-center overflow-hidden relative select-none">
                <div className="-rotate-45 relative w-full h-full flex items-center justify-center">
                 <img 
                   src="https://i.ibb.co/0ywpgL4q/logo.webp" 
                   alt="SatoCryp" 
+                  draggable={false}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onDragStart={(e) => e.preventDefault()}
                   className="w-full h-full object-cover select-none pointer-events-none opacity-90"
                   referrerPolicy="no-referrer"
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1621761191319-c6fb62004040?q=80&w=1000&auto=format&fit=crop";
                   }}
+                />
+                <div
+                  className="absolute inset-0 z-20 bg-transparent select-none"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onDragStart={(e) => e.preventDefault()}
                 />
                </div>
             </div>
@@ -618,15 +802,7 @@ export default function App() {
   const renderTasks = () => {
     const isAdWatchedToday = (adId: string) => {
       if (!user?.adCompletions || !user.adCompletions[adId]) return false;
-      try {
-        const last = new Date(user.adCompletions[adId]);
-        const now = new Date();
-        const lastDateStr = last.toISOString().split('T')[0];
-        const nowDateStr = now.toISOString().split('T')[0];
-        return lastDateStr === nowDateStr;
-      } catch (e) {
-        return false;
-      }
+      return isSameDayTs(user.adCompletions[adId]);
     };
 
     const adTasks = (settings?.adTasks || []) as AdTask[];
@@ -656,22 +832,26 @@ export default function App() {
           
           <button 
             onClick={() => setShowCipher(true)}
-            className={`bg-card-bg border border-white/5 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 group active:scale-95 transition-all shadow-lg ${user?.dailyCipher?.isCompleted ? 'opacity-60' : ''}`}
+            className={`bg-card-bg border border-white/5 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 group active:scale-95 transition-all shadow-lg ${isCipherCompletedToday ? 'opacity-60' : ''}`}
           >
             <div className="w-10 h-10 bg-accent-blue/10 rounded-xl flex items-center justify-center text-accent-blue group-hover:scale-110 transition-transform">
               <MessageSquare size={20} />
             </div>
-            <span className="text-[10px] font-black uppercase text-white tracking-widest leading-none">Daily Cipher</span>
+            <span className="text-[10px] font-black uppercase text-white tracking-widest leading-none">
+              {isCipherCompletedToday ? 'Cipher Done' : 'Daily Cipher'}
+            </span>
           </button>
           
           <button 
             onClick={() => setShowCombo(true)}
-            className={`bg-card-bg border border-white/5 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 group active:scale-95 transition-all shadow-lg ${user?.dailyCombo?.claimed ? 'opacity-60' : ''}`}
+            className={`bg-card-bg border border-white/5 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 group active:scale-95 transition-all shadow-lg ${isComboClaimedToday ? 'opacity-60' : ''}`}
           >
             <div className="w-10 h-10 bg-purple-500/10 rounded-xl flex items-center justify-center text-purple-500 group-hover:scale-110 transition-transform">
               <LayoutGrid size={20} />
             </div>
-            <span className="text-[10px] font-black uppercase text-white tracking-widest leading-none">Daily Combo</span>
+            <span className="text-[10px] font-black uppercase text-white tracking-widest leading-none">
+              {isComboClaimedToday ? 'Combo Done' : 'Daily Combo'}
+            </span>
           </button>
         </div>
 
@@ -989,17 +1169,10 @@ export default function App() {
             {MINE_CARDS.filter(c => c.category === mineCategory).map(card => {
               const level = user?.mineCards?.[card.id] || 0;
               const isMaxLevel = level >= MAX_CARD_LEVEL;
-              const upgradeCost = Math.floor(card.baseCost * Math.pow(1.6, level));
-              
-              // Calculate current profit and next level profit for display
-              const calculateCardProfit = (l: number) => {
-                  if (l === 0) return 0;
-                  const scalingBonus = 1 + (l - 1) * 0.03 + Math.pow(l - 1, 2) * 0.004;
-                  return Math.floor(card.baseProfit * l * scalingBonus);
-              };
-              
-              const currentProfit = calculateCardProfit(level);
-              const nextLevelProfit = calculateCardProfit(level + 1);
+              const upgradeCost = getCardUpgradeCost(card.baseCost, level);
+
+              const currentProfit = getCardTotalProfit(card.baseProfit, level);
+              const nextLevelProfit = getCardTotalProfit(card.baseProfit, level + 1);
               const profitIncrease = nextLevelProfit - currentProfit;
               
               const canAfford = (user?.coins || 0) >= upgradeCost && !isMaxLevel;
@@ -1035,7 +1208,10 @@ export default function App() {
                 >
                   <div className="flex items-center justify-between relative z-10">
                     <div className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center text-accent-gold">
-                      <Pickaxe size={20} />
+                      {card.category === 'Nodes' ? <Cpu size={20} /> :
+                       card.category === 'DeFi' ? <Database size={20} /> :
+                       card.category === 'CoreTech' ? <Shield size={20} /> :
+                       card.category === 'Space' ? <Satellite size={20} /> : <Pickaxe size={20} />}
                     </div>
                     <div className={`text-[8px] font-black px-2 py-0.5 rounded-full border ${isMaxLevel ? 'text-text-secondary border-white/10 bg-white/5' : 'text-accent-gold border-accent-gold/20 bg-accent-gold/10'}`}>
                       L{level}
@@ -1261,21 +1437,32 @@ export default function App() {
               <div className="w-20 h-20 bg-[#f3ba2f]/20 rounded-full flex items-center justify-center text-[#f3ba2f] animate-bounce">
                 <Trophy size={40} />
               </div>
-              <div>
-                <h2 className="text-2xl font-black italic text-white uppercase tracking-tighter">Daily Bonus!</h2>
-                <p className="text-white/60 text-sm">Day {user?.dailyStreak + 1} of your streak</p>
-              </div>
-              
-              <div className="bg-black/40 w-full py-4 rounded-2xl border border-gray-800">
-                <div className="flex flex-col items-center justify-center gap-1">
-                  <div className="flex items-center gap-2 text-[#f3ba2f] text-3xl font-black">
-                    +{(DAILY_REWARD_BASE + (user?.dailyStreak || 0) * DAILY_REWARD_STEP).toLocaleString()} <Coins size={28} />
-                  </div>
-                  <p className="text-[10px] text-white/40 uppercase tracking-widest font-bold">
-                    Streak Bonus Included
-                  </p>
-                </div>
-              </div>
+              {(() => {
+                const yesterday = new Date();
+                yesterday.setDate(yesterday.getDate() - 1);
+                const last = user?.lastDailyReward ? new Date(user.lastDailyReward) : null;
+                const wasConsecutive = !!last && last.toDateString() === yesterday.toDateString();
+                const displayStreak = (!last || !wasConsecutive) ? 0 : (user?.dailyStreak || 0);
+                return (
+                  <>
+                    <div>
+                      <h2 className="text-2xl font-black italic text-white uppercase tracking-tighter">Daily Bonus!</h2>
+                      <p className="text-white/60 text-sm">Day {displayStreak + 1} Continuous Streak</p>
+                    </div>
+                    
+                    <div className="bg-black/40 w-full py-4 rounded-2xl border border-gray-800">
+                      <div className="flex flex-col items-center justify-center gap-1">
+                        <div className="flex items-center gap-2 text-[#f3ba2f] text-3xl font-black">
+                          +{getDailyStreakReward(displayStreak).toLocaleString()} <Coins size={28} />
+                        </div>
+                        <p className="text-[10px] text-white/40 uppercase tracking-widest font-bold">
+                          {displayStreak + 1 >= 120 ? 'Max Daily Tier (Day 120+)' : 'Streak Bonus Included'}
+                        </p>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
 
               <button 
                 onClick={claimDaily}
@@ -1545,6 +1732,92 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* Boost Upgrade Success Surprise Popup */}
+      <AnimatePresence>
+        {upgradedBoostInfo && (
+          <div 
+            onClick={() => setUpgradedBoostInfo(null)}
+            className="fixed inset-0 z-[130] flex items-center justify-center bg-black/90 backdrop-blur-md p-4 animate-fadeIn"
+          >
+            <motion.div
+              onClick={(e) => e.stopPropagation()}
+              initial={{ scale: 0.8, opacity: 0, y: 30 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.8, opacity: 0, y: 30 }}
+              className="bg-card-bg w-full max-w-sm rounded-[32px] border border-accent-gold/40 p-6 flex flex-col items-center text-center shadow-2xl relative overflow-hidden"
+            >
+              <div className="absolute -top-12 -left-12 w-32 h-32 bg-accent-gold/20 rounded-full blur-2xl pointer-events-none"></div>
+              <div className="absolute -bottom-12 -right-12 w-32 h-32 bg-accent-gold/20 rounded-full blur-2xl pointer-events-none"></div>
+
+              <div className="w-24 h-24 bg-gradient-to-br from-accent-gold to-yellow-600 rounded-[32px] flex items-center justify-center text-black shadow-xl shadow-accent-gold/30 mb-4 animate-bounce">
+                <Sparkles size={48} className="fill-black" />
+              </div>
+
+              <span className="text-[10px] font-black uppercase px-3 py-1 bg-accent-gold/20 text-accent-gold rounded-full border border-accent-gold/30 mb-2">
+                Boost Upgraded!
+              </span>
+
+              <h2 className="text-2xl font-black italic text-white mb-1 uppercase tracking-wider">
+                {upgradedBoostInfo.name}
+              </h2>
+              <p className="text-text-secondary text-xs mb-6">
+                Successfully upgraded to <span className="text-accent-gold font-bold">Level {upgradedBoostInfo.newLevel}</span>! Your performance has increased.
+              </p>
+
+              <button 
+                onClick={() => setUpgradedBoostInfo(null)}
+                className="w-full bg-accent-gold text-black py-4 rounded-2xl font-black uppercase text-sm tracking-widest shadow-xl shadow-accent-gold/30 active:scale-[0.98] transition-all"
+              >
+                Awesome! 🚀
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Full Energy Refill Success Surprise Popup */}
+      <AnimatePresence>
+        {showEnergyRefillSuccess && (
+          <div 
+            onClick={() => setShowEnergyRefillSuccess(false)}
+            className="fixed inset-0 z-[130] flex items-center justify-center bg-black/90 backdrop-blur-md p-4 animate-fadeIn"
+          >
+            <motion.div
+              onClick={(e) => e.stopPropagation()}
+              initial={{ scale: 0.8, opacity: 0, y: 30 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.8, opacity: 0, y: 30 }}
+              className="bg-card-bg w-full max-w-sm rounded-[32px] border border-accent-blue/40 p-6 flex flex-col items-center text-center shadow-2xl relative overflow-hidden"
+            >
+              <div className="absolute -top-12 -left-12 w-32 h-32 bg-accent-blue/20 rounded-full blur-2xl pointer-events-none"></div>
+              <div className="absolute -bottom-12 -right-12 w-32 h-32 bg-accent-blue/20 rounded-full blur-2xl pointer-events-none"></div>
+
+              <div className="w-24 h-24 bg-gradient-to-br from-accent-blue to-blue-600 rounded-[32px] flex items-center justify-center text-white shadow-xl shadow-accent-blue/30 mb-4 animate-bounce">
+                <Zap size={48} fill="currentColor" />
+              </div>
+
+              <span className="text-[10px] font-black uppercase px-3 py-1 bg-accent-blue/20 text-accent-blue rounded-full border border-accent-blue/30 mb-2">
+                Energy Refilled!
+              </span>
+
+              <h2 className="text-2xl font-black italic text-white mb-1 uppercase tracking-wider">
+                Full Energy Restored
+              </h2>
+              <p className="text-text-secondary text-xs mb-6">
+                Your energy bar has been completely refilled! Get back to tapping and earning.
+              </p>
+
+              <button 
+                onClick={() => setShowEnergyRefillSuccess(false)}
+                className="w-full bg-accent-blue text-white py-4 rounded-2xl font-black uppercase text-sm tracking-widest shadow-xl shadow-accent-blue/30 active:scale-[0.98] transition-all"
+              >
+                Let's Tap! ⚡
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* Boosts Modal */}
       <AnimatePresence>
         {showBoosts && (
@@ -1572,7 +1845,15 @@ export default function App() {
                 <div className="flex flex-col gap-3">
                   <h4 className="text-[10px] font-black text-text-secondary uppercase tracking-widest ml-1">Free Daily Boosts</h4>
                   <button 
-                    onClick={fullRefill}
+                    onClick={async () => {
+                        if (user && (user.boosts?.refillsToday || 0) < 6) {
+                            await fullRefill();
+                            setShowBoosts(false);
+                            setShowEnergyRefillSuccess(true);
+                            confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+                            hapticNotification('success');
+                        }
+                    }}
                     disabled={!user || (user.boosts?.refillsToday || 0) >= 6}
                     className="bg-secondary-bg border border-white/5 p-4 rounded-2xl flex items-center justify-between group active:scale-[0.98] transition-all"
                   >
@@ -1605,7 +1886,18 @@ export default function App() {
                     return (
                       <button 
                         key={boost.type}
-                        onClick={() => upgradeBoost(boost.type as any)}
+                        onClick={async () => {
+                            if (canAfford) {
+                                await upgradeBoost(boost.type as any);
+                                setShowBoosts(false);
+                                setUpgradedBoostInfo({
+                                    ...boost,
+                                    newLevel: level + 1
+                                });
+                                confetti({ particleCount: 120, spread: 60, origin: { y: 0.6 } });
+                                hapticNotification('success');
+                            }
+                        }}
                         disabled={!canAfford}
                         className="bg-secondary-bg border border-white/5 p-4 rounded-2xl flex items-center justify-between group active:scale-[0.98] transition-all disabled:opacity-50"
                       >
@@ -1661,7 +1953,7 @@ export default function App() {
                 <p className="text-text-secondary text-xs mt-1">Decode the secret word to win big!</p>
               </div>
 
-              {user?.dailyCipher?.isCompleted ? (
+              {isCipherCompletedToday ? (
                 <div className="w-full bg-green-500/10 border border-green-500/20 py-6 rounded-2xl flex flex-col items-center gap-2">
                    <CheckCircle2 size={32} className="text-green-500" />
                    <p className="text-green-500 font-black uppercase text-sm">Reward Claimed!</p>
@@ -1744,7 +2036,7 @@ export default function App() {
                 <p className="text-text-secondary text-xs mt-1">Collect today's special cards</p>
               </div>
 
-              {user?.dailyCombo?.claimed ? (
+              {isComboClaimedToday ? (
                 <div className="w-full bg-green-500/10 border border-green-500/20 py-6 rounded-2xl flex flex-col items-center gap-2">
                    <CheckCircle2 size={32} className="text-green-500" />
                    <p className="text-green-500 font-black uppercase text-sm">Combo Complete!</p>
@@ -1757,7 +2049,7 @@ export default function App() {
                   </p>
                   <div className="flex justify-center gap-3">
                     {[1, 2, 3].map((i) => {
-                      const isFound = (user?.dailyCombo?.cards?.length || 0) >= i;
+                      const isFound = todayComboCards.length >= i;
                       return (
                         <div key={i} className={`w-16 h-20 rounded-xl flex items-center justify-center transition-all ${isFound ? 'bg-purple-500/30 border-2 border-purple-500 text-purple-500 shadow-[0_0_15px_rgba(168,85,247,0.3)]' : 'bg-black/40 border border-dashed border-white/10 text-white/5'}`}>
                            {isFound ? <Sparkles size={24} /> : <Pickaxe size={24} />}
@@ -1767,22 +2059,22 @@ export default function App() {
                   </div>
 
                   <p className="text-[10px] text-text-secondary uppercase font-bold leading-relaxed px-4">
-                    Find the 3 secret cards in the Mine tab to unlock today's bounty! Progress: {user?.dailyCombo?.cards?.length || 0}/3
+                    Find the 3 secret cards in the Mine tab to unlock today's bounty! Progress: {todayComboCards.length}/3
                   </p>
 
                   <button 
-                    disabled={(user?.dailyCombo?.cards?.length || 0) < 3}
+                    disabled={todayComboCards.length < 3}
                     onClick={() => {
                         claimCombo();
                         setShowCombo(false);
                     }}
                     className={`w-full py-4 rounded-2xl font-black uppercase text-sm tracking-widest transition-all ${
-                        (user?.dailyCombo?.cards?.length || 0) >= 3 
+                        todayComboCards.length >= 3 
                         ? 'bg-purple-500 text-white shadow-xl shadow-purple-500/20 hover:scale-[1.02] active:scale-95' 
                         : 'bg-gray-700 text-gray-500 cursor-not-allowed opacity-50'
                     }`}
                   >
-                    {(user?.dailyCombo?.cards?.length || 0) >= 3 ? 'Claim Bounty' : 'Incomplete'}
+                    {todayComboCards.length >= 3 ? 'Claim Bounty' : 'Incomplete'}
                   </button>
                 </div>
               )}

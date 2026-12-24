@@ -74,29 +74,34 @@ export default function TokenLaunchHub({
   };
 
   // Dynamic Token Allocation Calculation
-  const coinsWeight = (user.coins || 0) * 0.0005;
+  const coinsWeight = (user.coins || 0) * 0.0001;
   const pphPerHour = Math.floor((user.passiveIncomeRate || 0) * 3600);
-  const pphWeight = (pphPerHour / 100) * 1.5;
-  const referralBonus = (user.referralCount || 0) * 250;
-  const taskBonus = (user.completedTasks?.length || 0) * 100;
-  const streakBonus = (user.dailyStreak || 0) * 150;
+  const pphWeight = (pphPerHour / 1000) * 0.5;
+  const referralBonus = (user.referralCount || 0) * 50;
+  const taskBonus = (user.completedTasks?.length || 0) * 20;
+  const streakBonus = (user.dailyStreak || 0) * 30;
   
   const rawScore = coinsWeight + pphWeight + referralBonus + taskBonus + streakBonus;
   const verificationMultiplier = user.isVerified ? 1.5 : 0.8;
   const estimatedSatoTokens = Math.max(500, Math.floor(rawScore * verificationMultiplier));
   const estimatedUsdVal = (estimatedSatoTokens * TOKEN_CONFIG.ESTIMATED_LISTING_PRICE_USD).toFixed(2);
+  const totalStakedTokens = Object.values(user.stakedPositions || {}).reduce(
+    (sum, pos) => sum + (pos?.amount || 0),
+    0
+  );
   const availableToClaim = Math.max(0, estimatedSatoTokens - (user.claimedTokens || 0));
+  const availableToStake = Math.max(0, estimatedSatoTokens - (user.claimedTokens || 0) - totalStakedTokens);
 
   // Handle Stake Submit
   const handleStakeSubmit = async () => {
-    if (!selectedPool) return;
+    if (!selectedPool || isStaking) return;
     const amount = parseInt(stakeAmountInput, 10);
     if (isNaN(amount) || amount < selectedPool.minStake) {
       alert(`Minimum stake amount is ${selectedPool.minStake.toLocaleString()} $SATO`);
       return;
     }
-    if (amount > estimatedSatoTokens) {
-      alert(`You can only stake up to your total allocated $SATO balance (${estimatedSatoTokens.toLocaleString()} $SATO)`);
+    if (amount > availableToStake) {
+      alert(`You only have ${availableToStake.toLocaleString()} $SATO available to stake across vaults!`);
       return;
     }
 
@@ -234,7 +239,7 @@ export default function TokenLaunchHub({
               <div className="text-right">
                 <span className="text-[10px] uppercase font-bold tracking-widest text-emerald-400">Target Value</span>
                 <p className="text-xl font-black text-emerald-400 mt-1">~${estimatedUsdVal}</p>
-                <span className="text-[9px] text-text-secondary font-mono">@ $0.005 TGE</span>
+                <span className="text-[9px] text-text-secondary font-mono">@ ${TOKEN_CONFIG.ESTIMATED_LISTING_PRICE_USD} TGE</span>
               </div>
             </div>
 
@@ -578,7 +583,7 @@ export default function TokenLaunchHub({
               <div>
                 <span className="text-[10px] uppercase font-bold text-text-secondary tracking-widest">Available to Claim</span>
                 <p className="text-2xl font-black text-white font-mono mt-0.5">{availableToClaim.toLocaleString()} $SATO</p>
-                <span className="text-[10px] text-emerald-400 font-medium">Estimated ${(availableToClaim * 0.005).toFixed(2)} USD</span>
+                <span className="text-[10px] text-emerald-400 font-medium">Estimated ${(availableToClaim * TOKEN_CONFIG.ESTIMATED_LISTING_PRICE_USD).toFixed(2)} USD</span>
               </div>
               <div className="text-right">
                 <span className="text-[10px] uppercase font-bold text-text-secondary tracking-widest">Claimed So Far</span>
@@ -665,7 +670,7 @@ export default function TokenLaunchHub({
               <div>
                 <div className="flex justify-between text-xs text-text-secondary mb-1.5">
                   <span>Enter $SATO Amount</span>
-                  <span>Available: {estimatedSatoTokens.toLocaleString()}</span>
+                  <span>Available: {availableToStake.toLocaleString()}</span>
                 </div>
                 <div className="relative">
                   <input
@@ -676,7 +681,7 @@ export default function TokenLaunchHub({
                     className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white font-mono text-sm focus:outline-none focus:border-accent-gold"
                   />
                   <button
-                    onClick={() => setStakeAmountInput(estimatedSatoTokens.toString())}
+                    onClick={() => setStakeAmountInput(availableToStake.toString())}
                     className="absolute right-3 top-2.5 px-2 py-1 bg-white/10 hover:bg-white/20 text-accent-gold text-[10px] font-bold rounded-lg uppercase"
                   >
                     Max

@@ -28,15 +28,22 @@ let dbInstance: any = null;
 if (app) {
   try {
     dbInstance = initializeFirestore(app, {
+      experimentalAutoDetectLongPolling: true,
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager()
       })
     }, firebaseConfigData.firestoreDatabaseId);
   } catch (e) {
     try {
-      dbInstance = getFirestore(app, firebaseConfigData.firestoreDatabaseId);
-    } catch (err) {
-      console.error('Firestore fallback init error:', err);
+      dbInstance = initializeFirestore(app, {
+        experimentalAutoDetectLongPolling: true
+      }, firebaseConfigData.firestoreDatabaseId);
+    } catch (fallbackErr) {
+      try {
+        dbInstance = getFirestore(app, firebaseConfigData.firestoreDatabaseId);
+      } catch (err) {
+        console.error('Firestore fallback init error:', err);
+      }
     }
   }
 }

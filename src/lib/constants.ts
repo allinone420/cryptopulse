@@ -14,6 +14,11 @@ export const TASKS = [
 
 export const DAILY_REWARD_BASE = 1000;
 export const DAILY_REWARD_STEP = 500;
+export const DAILY_REWARD_MAX_STEP_DAY = 120; // Scales up to Day 120 (60,500), then maintains 60,500/day on Day 121+
+export const getDailyStreakReward = (streakBeforeClaim: number): number => {
+  const cappedIndex = Math.min(Math.max(0, streakBeforeClaim), DAILY_REWARD_MAX_STEP_DAY - 1);
+  return DAILY_REWARD_BASE + (cappedIndex * DAILY_REWARD_STEP);
+};
 export const MAX_CARD_LEVEL = 25;
 
 export const REFERRAL_REWARD_REFERRER = 5000;
@@ -26,9 +31,9 @@ export const AIRDROP_CONFIG = {
   MIN_TRANSACTION_AMOUNT: 0.1, // Exactly 0.1 TON
   ADMIN_TON_ADDRESS: "UQDKyZLK_cRo4Gcy5sOxSoCiW_-jQEwGYTYhGeflGPjw10gH", // Admin's TON address
   WEIGHTS: {
-    COINS: 0.1,
-    PROFIT_PER_HOUR: 10,
-    REFERRALS: 5000
+    COINS: 0.001,       // Reduced weight for raw coins
+    PROFIT_PER_HOUR: 0.2, // Balanced weight for PPH
+    REFERRALS: 200      // Realistic referral bonus
   },
   VERIFICATION_FEE_TON: "0.1"
 };
@@ -37,8 +42,8 @@ export const TOKEN_CONFIG = {
   NAME: 'SatoCryp Token',
   SYMBOL: '$SATO',
   TOTAL_SUPPLY: 10000000000, // 10 Billion $SATO
-  ESTIMATED_LISTING_PRICE_USD: 0.005, // $0.005 target initial price
-  TGE_TARGET_TIMESTAMP: Date.now() + 68 * 24 * 60 * 60 * 1000, // ~68 days countdown
+  ESTIMATED_LISTING_PRICE_USD: 0.0005, // $0.0005 realistic initial listing price
+  TGE_TARGET_TIMESTAMP: Date.parse('2027-02-16T00:00:00Z'), // Fixed TGE target timestamp (adjust before launch)
   NETWORK: 'TON Blockchain (Jetton Standard)',
   DEX_PARTNERS: ['STON.fi', 'DeDust.io'],
   TOKENOMICS: [
@@ -119,16 +124,16 @@ export const BOOST_COSTS = {
 };
 
 export const LEVELS = [
-  { level: 1, name: 'Bronze', upgradeCost: 0, tapValue: 1, maxEnergy: 1000, passiveRate: 1 },
-  { level: 2, name: 'Silver', upgradeCost: 50000, tapValue: 2, maxEnergy: 3000, passiveRate: 10 },
-  { level: 3, name: 'Gold', upgradeCost: 250000, tapValue: 5, maxEnergy: 6000, passiveRate: 35 },
-  { level: 4, name: 'Platinum', upgradeCost: 1000000, tapValue: 10, maxEnergy: 12000, passiveRate: 120 },
-  { level: 5, name: 'Diamond', upgradeCost: 5000000, tapValue: 20, maxEnergy: 25000, passiveRate: 400 },
-  { level: 6, name: 'Epic', upgradeCost: 25000000, tapValue: 50, maxEnergy: 60000, passiveRate: 1500 },
-  { level: 7, name: 'Legendary', upgradeCost: 125000000, tapValue: 100, maxEnergy: 150000, passiveRate: 5000 },
-  { level: 8, name: 'Master', upgradeCost: 600000000, tapValue: 250, maxEnergy: 400000, passiveRate: 18000 },
-  { level: 9, name: 'Grandmaster', upgradeCost: 2500000000, tapValue: 500, maxEnergy: 1000000, passiveRate: 60000 },
-  { level: 10, name: 'God Mode', upgradeCost: 10000000000, tapValue: 1000, maxEnergy: 2500000, passiveRate: 200000 },
+  { level: 1, name: 'Bronze', upgradeCost: 0, tapValue: 1, maxEnergy: 1000, passiveRate: 0.25 },
+  { level: 2, name: 'Silver', upgradeCost: 50000, tapValue: 2, maxEnergy: 3000, passiveRate: 0.5 },
+  { level: 3, name: 'Gold', upgradeCost: 250000, tapValue: 5, maxEnergy: 6000, passiveRate: 1.5 },
+  { level: 4, name: 'Platinum', upgradeCost: 1000000, tapValue: 10, maxEnergy: 12000, passiveRate: 4 },
+  { level: 5, name: 'Diamond', upgradeCost: 5000000, tapValue: 20, maxEnergy: 25000, passiveRate: 12 },
+  { level: 6, name: 'Epic', upgradeCost: 25000000, tapValue: 50, maxEnergy: 60000, passiveRate: 35 },
+  { level: 7, name: 'Legendary', upgradeCost: 125000000, tapValue: 100, maxEnergy: 150000, passiveRate: 100 },
+  { level: 8, name: 'Master', upgradeCost: 600000000, tapValue: 250, maxEnergy: 400000, passiveRate: 300 },
+  { level: 9, name: 'Grandmaster', upgradeCost: 2500000000, tapValue: 500, maxEnergy: 1000000, passiveRate: 900 },
+  { level: 10, name: 'God Mode', upgradeCost: 10000000000, tapValue: 1000, maxEnergy: 2500000, passiveRate: 2500 },
 ];
 
 export interface MineCard {
@@ -142,39 +147,49 @@ export interface MineCard {
   requiredLevel?: number;
 }
 
+// Long-term sustainable scaling: upgrade cost grows faster (1.75^lvl) than PPH (lvl^1.32)
+export const getCardUpgradeCost = (baseCost: number, currentLevel: number): number => {
+  return Math.floor(baseCost * Math.pow(1.75, Math.max(0, currentLevel)));
+};
+
+export const getCardTotalProfit = (baseProfit: number, level: number): number => {
+  if (level <= 0) return 0;
+  return Math.floor(baseProfit * Math.pow(level, 1.32));
+};
+
 export const MINE_CARDS: MineCard[] = [
   // Nodes
-  { id: 'n_quantum', name: 'Quantum Node', category: 'Nodes', baseCost: 500, baseProfit: 50, description: 'Next-gen subatomic computing node' },
-  { id: 'n_ai_rig', name: 'AI Miner Rig', category: 'Nodes', baseCost: 2000, baseProfit: 180, description: 'Neural hash verification unit' },
-  { id: 'n_validator', name: 'PoS Validator', category: 'Nodes', baseCost: 10000, baseProfit: 950, description: 'Decentralized consensus validator' },
-  { id: 'n_sentinel', name: 'Sentinel Relay', category: 'Nodes', baseCost: 50000, baseProfit: 4800, description: 'Encrypted network relay station' },
-  { id: 'n_cluster', name: 'Cloud Hash Cluster', category: 'Nodes', baseCost: 150000, baseProfit: 15000, description: 'Scalable distributed compute array' },
-  { id: 'n_darknet', name: 'Darknet Compute', category: 'Nodes', baseCost: 400000, baseProfit: 42000, description: 'Anonymous high-speed hash engine' },
-  { id: 'n_genesis', name: 'Genesis Rig', category: 'Nodes', baseCost: 1000000, baseProfit: 110000, description: 'Foundational bedrock mining rig' },
-  { id: 'n_singularity', name: 'Singularity Core', category: 'Nodes', baseCost: 5000000, baseProfit: 550000, description: 'Infinite scalability mining core' },
-  
+  { id: 'n_quantum', name: 'Quantum Node', category: 'Nodes', baseCost: 500, baseProfit: 25, description: 'Next-gen subatomic computing node' },
+  { id: 'n_ai_rig', name: 'AI Miner Rig', category: 'Nodes', baseCost: 2000, baseProfit: 80, description: 'Neural hash verification unit' },
+  { id: 'n_validator', name: 'PoS Validator', category: 'Nodes', baseCost: 10000, baseProfit: 320, description: 'Decentralized consensus validator' },
+  { id: 'n_sentinel', name: 'Sentinel Relay', category: 'Nodes', baseCost: 50000, baseProfit: 1250, description: 'Encrypted network relay station' },
+  { id: 'n_cluster', name: 'Cloud Hash Cluster', category: 'Nodes', baseCost: 150000, baseProfit: 3200, description: 'Scalable distributed compute array' },
+  { id: 'n_darknet', name: 'Darknet Compute', category: 'Nodes', baseCost: 400000, baseProfit: 7000, description: 'Anonymous high-speed hash engine' },
+  { id: 'n_genesis', name: 'Genesis Rig', category: 'Nodes', baseCost: 1000000, baseProfit: 14000, description: 'Foundational bedrock mining rig' },
+  { id: 'n_singularity', name: 'Singularity Core', category: 'Nodes', baseCost: 5000000, baseProfit: 52000, description: 'Infinite scalability mining core' },
+
   // DeFi
-  { id: 'd_harvester', name: 'Yield Harvester', category: 'DeFi', baseCost: 1000, baseProfit: 90, description: 'Automated liquidity yield optimizer' },
-  { id: 'd_flash', name: 'Flash Loan Engine', category: 'DeFi', baseCost: 5000, baseProfit: 450, description: 'Zero-collateral instant liquidity protocol' },
-  { id: 'd_amm', name: 'AMM Router', category: 'DeFi', baseCost: 25000, baseProfit: 2300, description: 'Decentralized exchange routing protocol' },
-  { id: 'd_vault', name: 'Synthetic Vault', category: 'DeFi', baseCost: 75000, baseProfit: 7200, description: 'Multi-asset synthetic yield vault' },
-  { id: 'd_arbitrage', name: 'Arbitrage Matrix', category: 'DeFi', baseCost: 250000, baseProfit: 25000, description: 'Cross-chain price divergence sniper' },
-  { id: 'd_derivative', name: 'Derivative Engine', category: 'DeFi', baseCost: 1000000, baseProfit: 105000, description: 'Advanced perpetual futures protocol' },
-  { id: 'd_liquid', name: 'Liquid Staking Hub', category: 'DeFi', baseCost: 2500000, baseProfit: 280000, description: 'Unstake without locking periods' },
-  
+  { id: 'd_harvester', name: 'Yield Harvester', category: 'DeFi', baseCost: 1000, baseProfit: 45, description: 'Automated liquidity yield optimizer' },
+  { id: 'd_flash', name: 'Flash Loan Engine', category: 'DeFi', baseCost: 5000, baseProfit: 180, description: 'Zero-collateral instant liquidity protocol' },
+  { id: 'd_amm', name: 'AMM Router', category: 'DeFi', baseCost: 25000, baseProfit: 700, description: 'Decentralized exchange routing protocol' },
+  { id: 'd_vault', name: 'Synthetic Vault', category: 'DeFi', baseCost: 75000, baseProfit: 1750, description: 'Multi-asset synthetic yield vault' },
+  { id: 'd_arbitrage', name: 'Arbitrage Matrix', category: 'DeFi', baseCost: 250000, baseProfit: 4800, description: 'Cross-chain price divergence sniper' },
+  { id: 'd_derivative', name: 'Derivative Engine', category: 'DeFi', baseCost: 1000000, baseProfit: 13500, description: 'Advanced perpetual futures protocol' },
+  { id: 'd_liquid', name: 'Liquid Staking Hub', category: 'DeFi', baseCost: 2500000, baseProfit: 29000, description: 'Unstake without locking periods' },
+
   // CoreTech
-  { id: 'c_copilot', name: 'Neural Copilot', category: 'CoreTech', baseCost: 1500, baseProfit: 120, description: 'Autonomous AI assistant for developers' },
-  { id: 'c_ml_core', name: 'ML Core Processor', category: 'CoreTech', baseCost: 25000, baseProfit: 2200, description: 'Deep learning pattern recognition' },
-  { id: 'c_agent', name: 'Autonomous Agent', category: 'CoreTech', baseCost: 100000, baseProfit: 9500, description: 'Self-executing smart contract agent' },
-  { id: 'c_encryption', name: 'Quantum Encryption', category: 'CoreTech', baseCost: 300000, baseProfit: 28000, description: 'Unbreakable cryptographic shield' },
-  { id: 'c_shield', name: 'Contract Firewall', category: 'CoreTech', baseCost: 800000, baseProfit: 82000, description: 'Real-time exploit prevention system' },
-  { id: 'c_dns', name: 'Decentralized DNS', category: 'CoreTech', baseCost: 2000000, baseProfit: 220000, description: 'Censorship-resistant domain routing' },
-  { id: 'c_zk_proof', name: 'ZK Proof Engine', category: 'CoreTech', baseCost: 10000000, baseProfit: 1200000, description: 'Zero-knowledge privacy verification' },
-  
+  { id: 'c_copilot', name: 'Neural Copilot', category: 'CoreTech', baseCost: 1500, baseProfit: 60, description: 'Autonomous AI assistant for developers' },
+  { id: 'c_ml_core', name: 'ML Core Processor', category: 'CoreTech', baseCost: 25000, baseProfit: 680, description: 'Deep learning pattern recognition' },
+  { id: 'c_agent', name: 'Autonomous Agent', category: 'CoreTech', baseCost: 100000, baseProfit: 2200, description: 'Self-executing smart contract agent' },
+  { id: 'c_encryption', name: 'Quantum Encryption', category: 'CoreTech', baseCost: 300000, baseProfit: 5400, description: 'Unbreakable cryptographic shield' },
+  { id: 'c_shield', name: 'Contract Firewall', category: 'CoreTech', baseCost: 800000, baseProfit: 11500, description: 'Real-time exploit prevention system' },
+  { id: 'c_dns', name: 'Decentralized DNS', category: 'CoreTech', baseCost: 2000000, baseProfit: 24000, description: 'Censorship-resistant domain routing' },
+  { id: 'c_zk_proof', name: 'ZK Proof Engine', category: 'CoreTech', baseCost: 10000000, baseProfit: 90000, description: 'Zero-knowledge privacy verification' },
+
   // Space
-  { id: 's_uplink', name: 'Satellite Uplink', category: 'Space', baseCost: 100000, baseProfit: 15000, description: 'Low-earth orbit crypto transceiver' },
-  { id: 's_orbital', name: 'Orbital Relay', category: 'Space', baseCost: 500000, baseProfit: 55000, description: 'Space-based transaction relay station' },
-  { id: 's_solar', name: 'Solar Array Grid', category: 'Space', baseCost: 2500000, baseProfit: 320000, description: 'Infinite clean energy mining array' },
-  { id: 's_deep_space', name: 'Deep Space Miner', category: 'Space', baseCost: 10000000, baseProfit: 1500000, description: 'Asteroid belt resource extractor' },
-  { id: 's_starfleet', name: 'Starfleet Gateway', category: 'Space', baseCost: 50000000, baseProfit: 8000000, description: 'Interplanetary blockchain gateway' },
+  { id: 's_uplink', name: 'Satellite Uplink', category: 'Space', baseCost: 100000, baseProfit: 2400, description: 'Low-earth orbit crypto transceiver' },
+  { id: 's_orbital', name: 'Orbital Relay', category: 'Space', baseCost: 500000, baseProfit: 8200, description: 'Space-based transaction relay station' },
+  { id: 's_solar', name: 'Solar Array Grid', category: 'Space', baseCost: 2500000, baseProfit: 31000, description: 'Infinite clean energy mining array' },
+  { id: 's_deep_space', name: 'Deep Space Miner', category: 'Space', baseCost: 10000000, baseProfit: 95000, description: 'Asteroid belt resource extractor' },
+  { id: 's_starfleet', name: 'Starfleet Gateway', category: 'Space', baseCost: 50000000, baseProfit: 350000, description: 'Interplanetary blockchain gateway' },
 ];

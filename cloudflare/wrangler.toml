@@ -1,0 +1,22 @@
+name = "satocryp-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Comma-separated allowed frontend origins (set your Cloudflare Pages / GitHub Pages URLs after deploy)
+ALLOWED_ORIGINS = "*"
+# Keep "false" in production so only real Telegram-signed initData can log in
+ALLOW_DEV_GUEST = "false"
+# Max age of Telegram initData auth_date in seconds (86400 = 24 hours)
+INIT_DATA_MAX_AGE_SEC = "86400"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "satocryp"
+database_id = "38a63b1b-20d9-4dde-a9f4-e848f607bb33"
+
+# Set these secrets using wrangler (NEVER commit secret values here):
+#   npx wrangler secret put TG_BOT_TOKEN
+#   npx wrangler secret put JWT_SECRET
+#   npx wrangler secret put ADMIN_EMAIL
+#   npx wrangler secret put ADMIN_PASSWORD
