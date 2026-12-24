@@ -78,6 +78,12 @@
         -webkit-font-smoothing: antialiased;
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         overflow-x: hidden;
+        -webkit-touch-callout: none;
+      }
+      img, svg {
+        -webkit-user-drag: none;
+        user-drag: none;
+        -webkit-touch-callout: none;
       }
       @keyframes satocryp-pulse {
         0%, 100% { transform: scale(1); opacity: 1; }
@@ -104,6 +110,10 @@
       })();
 
       window.__SATOCRYP_MOUNTED = false;
+      function softReload() {
+        var cleanUrl = window.location.href.split('?')[0].split('#')[0];
+        window.location.replace(cleanUrl + '?v=' + Date.now());
+      }
       function hardReload() {
         try {
           if ('caches' in window) {
@@ -120,14 +130,14 @@
               }
             });
           }
-          localStorage.clear();
+          // Preserve Firebase auth and SatoCryp saved account data so cache resets never create duplicate accounts
           sessionStorage.clear();
         } catch(e) {}
-        var cleanUrl = window.location.href.split('?')[0].split('#')[0];
-        window.location.replace(cleanUrl + '?v=' + Date.now());
+        softReload();
       }
 
       function showDiagError(msg) {
+        if (window.__SATOCRYP_MOUNTED) return;
         var errBox = document.getElementById('satocryp-diag-box');
         if (errBox) {
           errBox.style.display = 'block';
@@ -147,7 +157,7 @@
         var message = e.message || (e.target && e.target.src ? 'Failed to load script: ' + e.target.src : 'Initialization error');
         showDiagError(message);
         if (isScriptLoadError) {
-          // Automatically attempt hard reload once if script failed to load due to stale cache
+          // Automatically attempt reload once if script failed to load due to stale cache (without clearing localStorage)
           var reloadKey = '_satocryp_auto_reloaded';
           if (!sessionStorage.getItem(reloadKey)) {
             sessionStorage.setItem(reloadKey, '1');
@@ -180,8 +190,8 @@
     </script>
     <!-- Monetag Ads Integration SDK -->
     <script async src='https://libtl.com/sdk.js' data-zone='10932949' data-sdk='show_10932949' onerror="console.warn('Ads SDK notice: script unavailable');"></script>
-    <script type="module" crossorigin src="./assets/index-DYk8TJsb.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-181TUMtN.css">
+    <script type="module" crossorigin src="./assets/index-CDN6JtTS.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CPty4Tvu.css">
   </head>
   <body style="background-color: #0f1218; color: #ffffff; margin: 0; min-height: 100vh;">
     <div id="root">
@@ -200,7 +210,7 @@
         <div id="satocryp-diag-box" style="display: none; margin-top: 16px; padding: 14px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); border-radius: 14px; max-width: 290px;">
           <p id="satocryp-diag-msg" style="color: #fca5a5; font-size: 12px; margin: 0 0 12px 0; word-break: break-word; line-height: 1.4;"></p>
           <div style="display: flex; gap: 8px; justify-content: center;">
-            <button onclick="hardReload()" style="background-color: #f3ba2f; color: #000; font-weight: bold; border: none; padding: 9px 18px; border-radius: 9px; font-size: 12px; cursor: pointer;">Reload</button>
+            <button onclick="softReload()" style="background-color: #f3ba2f; color: #000; font-weight: bold; border: none; padding: 9px 18px; border-radius: 9px; font-size: 12px; cursor: pointer;">Reload</button>
             <button onclick="hardReload()" style="background: rgba(255,255,255,0.15); color: #fff; font-weight: 600; border: none; padding: 9px 14px; border-radius: 9px; font-size: 12px; cursor: pointer;">Reset Cache</button>
           </div>
         </div>
