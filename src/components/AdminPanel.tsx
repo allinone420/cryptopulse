@@ -12,6 +12,7 @@ export default function AdminPanel() {
   const [adminUser, setAdminUser] = useState<any>(null);
   const [totalUsers, setTotalUsers] = useState(0);
   const [activeUsers, setActiveUsers] = useState(0);
+  const [totalBalance, setTotalBalance] = useState(0);
   const [totalCoins, setTotalCoins] = useState(0);
   const [totalReferrals, setTotalReferrals] = useState(0);
   const [users, setUsers] = useState<UserData[]>([]);
@@ -187,7 +188,7 @@ export default function AdminPanel() {
     setError(null);
     try {
       const res = await cfFetch<{
-        stats: { totalUsers: number; activeUsers: number; totalCoins: number; totalReferrals: number };
+        stats: { totalUsers: number; activeUsers: number; totalBalance?: number; totalCoins: number; totalReferrals: number };
         users: UserData[];
         settings: any;
       }>('/api/admin/stats', { admin: true });
@@ -209,6 +210,7 @@ export default function AdminPanel() {
 
       setTotalUsers(res.stats?.totalUsers || 0);
       setActiveUsers(res.stats?.activeUsers || 0);
+      setTotalBalance(res.stats?.totalBalance ?? 0);
       setTotalCoins(res.stats?.totalCoins || 0);
       setTotalReferrals(res.stats?.totalReferrals || 0);
       setUsers(res.users || []);
@@ -320,7 +322,7 @@ export default function AdminPanel() {
               </button>
             </header>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
               <div className="bg-card-bg p-6 rounded-3xl border border-white/10 flex flex-col gap-2 shadow-xl">
                 <div className="w-10 h-10 bg-blue-500/20 text-blue-400 rounded-xl flex items-center justify-center">
                   <Users size={20} />
@@ -333,16 +335,26 @@ export default function AdminPanel() {
                 <div className="w-10 h-10 bg-green-500/20 text-green-400 rounded-xl flex items-center justify-center">
                   <Calendar size={20} />
                 </div>
-                <p className="text-text-secondary text-[10px] font-black uppercase tracking-widest mt-2">DAU (Top 100)</p>
+                <p className="text-text-secondary text-[10px] font-black uppercase tracking-widest mt-2">Active (24h)</p>
                 <div className="text-3xl font-black">{activeUsers.toLocaleString()}</div>
+              </div>
+
+              <div className="bg-card-bg p-6 rounded-3xl border border-white/10 flex flex-col gap-2 shadow-xl">
+                <div className="w-10 h-10 bg-emerald-500/20 text-emerald-400 rounded-xl flex items-center justify-center">
+                  <Wallet size={20} />
+                </div>
+                <p className="text-text-secondary text-[10px] font-black uppercase tracking-widest mt-2">Available Balance</p>
+                <div className="text-2xl md:text-3xl font-black text-emerald-400 truncate" title={Math.floor(totalBalance).toLocaleString()}>{formatNumber(totalBalance)}</div>
+                <p className="text-[10px] text-text-secondary">Held by users now</p>
               </div>
 
               <div className="bg-card-bg p-6 rounded-3xl border border-white/10 flex flex-col gap-2 shadow-xl">
                 <div className="w-10 h-10 bg-accent-gold/20 text-accent-gold rounded-xl flex items-center justify-center">
                   <BarChart3 size={20} />
                 </div>
-                <p className="text-text-secondary text-[10px] font-black uppercase tracking-widest mt-2">Total System Coins</p>
-                <div className="text-2xl md:text-3xl font-black text-accent-gold truncate" title={totalCoins.toLocaleString()}>{formatNumber(totalCoins)}</div>
+                <p className="text-text-secondary text-[10px] font-black uppercase tracking-widest mt-2">Total Generated</p>
+                <div className="text-2xl md:text-3xl font-black text-accent-gold truncate" title={Math.floor(totalCoins).toLocaleString()}>{formatNumber(totalCoins)}</div>
+                <p className="text-[10px] text-text-secondary">Spent: {formatNumber(Math.max(0, totalCoins - totalBalance))}</p>
               </div>
 
               <div className="bg-card-bg p-6 rounded-3xl border border-white/10 flex flex-col gap-2 shadow-xl">

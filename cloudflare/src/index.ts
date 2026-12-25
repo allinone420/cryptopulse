@@ -1002,13 +1002,14 @@ async function handleAdminStats(request: Request, env: Env, cors: Record<string,
     env.DB.prepare(
       `SELECT
         COUNT(*) as totalUsers,
+        COALESCE(SUM(coins), 0) as totalBalance,
         COALESCE(SUM(total_coins), 0) as totalCoins,
         COALESCE(SUM(referral_count), 0) as totalReferrals,
         COALESCE(SUM(CASE WHEN last_active > ? THEN 1 ELSE 0 END), 0) as activeUsers
        FROM users`
     )
       .bind(oneDayAgo)
-      .first<{ totalUsers: number; totalCoins: number; totalReferrals: number; activeUsers: number }>(),
+      .first<{ totalUsers: number; totalBalance: number; totalCoins: number; totalReferrals: number; activeUsers: number }>(),
     env.DB.prepare('SELECT * FROM users ORDER BY total_coins DESC LIMIT 100').all<DbUserRow>()
   ]);
 
@@ -1017,6 +1018,7 @@ async function handleAdminStats(request: Request, env: Env, cors: Record<string,
       stats: {
         totalUsers: Number(agg?.totalUsers) || 0,
         activeUsers: Number(agg?.activeUsers) || 0,
+        totalBalance: Number(agg?.totalBalance) || 0,
         totalCoins: Number(agg?.totalCoins) || 0,
         totalReferrals: Number(agg?.totalReferrals) || 0
       },
