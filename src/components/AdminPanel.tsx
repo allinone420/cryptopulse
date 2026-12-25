@@ -820,7 +820,10 @@ export default function AdminPanel() {
                              </div>
                            </div>
                          </td>
-                         <td className="p-6 font-mono font-bold text-accent-gold">{formatNumber(user.totalCoins || user.coins || 0)}</td>
+                         <td className="p-6 font-mono font-bold text-accent-gold">
+                           <div>{Math.floor(user.coins || 0).toLocaleString()}</div>
+                           <div className="text-[10px] font-normal text-text-secondary">Total: {formatNumber(user.totalCoins || 0)}</div>
+                         </td>
                          <td className="p-6">
                            <span className="bg-white/10 px-3 py-1 rounded-full text-[10px] font-black">Level {user.level || 1}</span>
                          </td>
@@ -1044,21 +1047,19 @@ export default function AdminPanel() {
               </button>
 
               <div className="flex flex-col gap-6">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <div className="w-16 h-16 rounded-2xl bg-accent-gold/20 text-accent-gold flex items-center justify-center font-black text-2xl shadow-inner border border-white/5">
-                      {selectedUser.username.charAt(0).toUpperCase()}
+                <div className="flex items-start justify-between gap-4 pr-10">
+                  <div className="flex items-center gap-4 min-w-0">
+                    <div className="w-14 h-14 shrink-0 rounded-2xl bg-accent-gold/20 text-accent-gold flex items-center justify-center font-black text-2xl shadow-inner border border-white/5">
+                      {(selectedUser.username || 'U').charAt(0).toUpperCase()}
                     </div>
-                    <div>
-                      <h2 className="text-2xl font-black uppercase tracking-tighter italic flex items-center gap-2">
-                        {selectedUser.username}
-                        <div className="flex flex-col items-center">
-                          <span className="bg-gradient-to-r from-accent-gold to-[#ffd700] text-black text-[10px] font-black px-3 py-1 rounded-full shadow-[0_0_20px_rgba(243,186,47,0.4)] border border-white/20">
-                            LEVEL {selectedUser.level}
-                          </span>
-                        </div>
+                    <div className="min-w-0">
+                      <h2 className="text-xl md:text-2xl font-black uppercase tracking-tighter italic flex items-center flex-wrap gap-2">
+                        <span className="truncate max-w-full">{selectedUser.username}</span>
+                        <span className="bg-gradient-to-r from-accent-gold to-[#ffd700] text-black text-[10px] font-black px-3 py-1 rounded-full shadow-[0_0_20px_rgba(243,186,47,0.4)] border border-white/20 shrink-0 not-italic">
+                          LEVEL {selectedUser.level}
+                        </span>
                       </h2>
-                      <p className="text-text-secondary font-mono text-[10px] tracking-wide mt-1">UID: {selectedUser.uid}</p>
+                      <p className="text-text-secondary font-mono text-[10px] tracking-wide mt-1 truncate">UID: {selectedUser.uid}</p>
                     </div>
                   </div>
                 </div>
@@ -1068,9 +1069,12 @@ export default function AdminPanel() {
                     <div className="absolute top-0 right-0 p-2 opacity-10 group-hover:opacity-20 transition-opacity">
                       <BarChart3 size={24} />
                     </div>
-                    <p className="text-[10px] text-text-secondary uppercase font-black mb-1 tracking-wider">Total Profits</p>
-                    <p className="text-xl md:text-2xl font-black text-accent-gold truncate" title={selectedUser.totalCoins.toLocaleString()}>
-                      {formatNumber(selectedUser.totalCoins)}
+                    <p className="text-[10px] text-text-secondary uppercase font-black mb-1 tracking-wider">Balance</p>
+                    <p className="text-xl md:text-2xl font-black text-accent-gold truncate" title={Math.floor(selectedUser.coins || 0).toLocaleString()}>
+                      {Math.floor(selectedUser.coins || 0).toLocaleString()}
+                    </p>
+                    <p className="text-[10px] text-text-secondary truncate mt-0.5" title={Math.floor(selectedUser.totalCoins || 0).toLocaleString()}>
+                      Total: {formatNumber(selectedUser.totalCoins || 0)}
                     </p>
                   </div>
                   
@@ -1094,8 +1098,13 @@ export default function AdminPanel() {
                     <div className="absolute top-0 right-0 p-2 opacity-10 group-hover:opacity-20 transition-opacity">
                       <Zap size={24} className="text-blue-400" />
                     </div>
-                    <p className="text-[10px] text-text-secondary uppercase font-black mb-1 tracking-wider">Passive Rate</p>
-                    <p className="text-lg md:text-xl font-black text-blue-400 truncate">+{formatNumber(selectedUser.passiveIncomeRate)}/s</p>
+                    <p className="text-[10px] text-text-secondary uppercase font-black mb-1 tracking-wider">Profit / Hour</p>
+                    <p className="text-lg md:text-xl font-black text-blue-400 truncate">
+                      +{Math.floor((selectedUser.passiveIncomeRate || 0) * 3600).toLocaleString()}
+                    </p>
+                    <p className="text-[10px] text-text-secondary truncate mt-0.5">
+                      +{(selectedUser.passiveIncomeRate || 0).toFixed(2)}/s
+                    </p>
                   </div>
 
                   <div className="p-4 bg-white/5 rounded-2xl border border-white/10 col-span-2 overflow-hidden bg-gradient-to-br from-white/[0.02] to-transparent">
