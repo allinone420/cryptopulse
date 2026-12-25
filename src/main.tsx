@@ -39,7 +39,7 @@ if (rootElement) {
         <TonConnectUIProvider 
           manifestUrl={manifestUrl}
           actionsConfiguration={{
-            twaReturnUrl: 'https://t.me/SatoCrypBot'
+            twaReturnUrl: 'https://t.me/SatoCryp_bot'
           }}
         >
           <App />

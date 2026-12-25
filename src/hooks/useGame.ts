@@ -13,7 +13,7 @@ import {
   getCardUpgradeCost,
   getCardTotalProfit
 } from '../lib/constants';
-import confetti from 'canvas-confetti';
+import { fireConfetti } from '../lib/confetti';
 import { useTonAddress, useTonWallet } from '@tonconnect/ui-react';
 import {
   cfFetch,
@@ -702,7 +702,7 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
           lastSyncedCoinsRef.current = res.user.coins;
           setUser(res.user);
           hapticFeedback();
-          confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+          fireConfetti({ particleCount: 60, spread: 65, origin: { y: 0.6 } });
           return true;
         }
         return false;
@@ -738,7 +738,7 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
         lastSyncedCoinsRef.current = res.user.coins;
         setUser(res.user);
         hapticFeedback();
-        confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 }, colors: ['#00a3ff', '#ffffff'] });
+        fireConfetti({ particleCount: 60, spread: 65, origin: { y: 0.6 }, colors: ['#00a3ff', '#ffffff'] });
       }
       return { ok: true };
     } catch (err: any) {
@@ -763,7 +763,7 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
           lastSyncedCoinsRef.current = res.user.coins;
           setUser(res.user);
           hapticFeedback();
-          confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+          fireConfetti({ particleCount: 60, spread: 65, origin: { y: 0.6 } });
         }
       } catch (err) {
         console.error('Combo claim failed:', err);
@@ -794,7 +794,7 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
       });
       if (res?.user) setUser(res.user);
       hapticFeedback();
-      confetti({ particleCount: 120, spread: 60, origin: { y: 0.6 } });
+      fireConfetti({ particleCount: 55, spread: 60, origin: { y: 0.6 } });
       return { success: true, message: `Successfully staked ${cleanAmount.toLocaleString()} $SATO into vault!` };
     } catch (err: any) {
       return { success: false, message: err?.message || 'Staking failed' };
@@ -816,7 +816,7 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
         setUser(res.user);
       }
       hapticFeedback();
-      confetti({ particleCount: 80, spread: 50 });
+      fireConfetti({ particleCount: 45, spread: 50 });
       return { success: true, amount: res.amount || 0, message: `Claimed +${(res.amount || 0).toLocaleString()} $SATO yield!` };
     } catch (err: any) {
       return { success: false, amount: 0, message: err?.message || 'Yield is accumulating, check back soon!' };
@@ -863,7 +863,7 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
       });
       if (res?.user) setUser(res.user);
       hapticFeedback();
-      confetti({ particleCount: 200, spread: 90, origin: { y: 0.5 } });
+      fireConfetti({ particleCount: 70, spread: 75, origin: { y: 0.5 } });
       return { success: true, message: `Successfully claimed ${cleanAmount.toLocaleString()} $SATO to your TON wallet!` };
     } catch (err: any) {
       return { success: false, message: err?.message || 'Claim failed' };

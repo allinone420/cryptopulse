@@ -4,7 +4,7 @@ import { useGame } from './hooks/useGame';
 import { Navigation, Header } from './components/Navigation';
 import { Zap, Coins, Users, Trophy, Wallet, CheckCircle2, ChevronRight, PlayCircle, Copy, Check, X, Pickaxe, Info, TrendingUp, Clock, Calendar, MessageSquare, LayoutGrid, Gift, Sparkles, Brain, ShieldCheck, Lock, AlertCircle, Cpu, Server, Shield, Database, Globe, Rocket, Satellite } from 'lucide-react';
 import { TASKS, DAILY_REWARD_BASE, DAILY_REWARD_STEP, getDailyStreakReward, COINS_PER_TAP, BOT_USERNAME, LEVELS, MINE_CARDS, MineCard, MAX_CARD_LEVEL, DAILY_CIPHER_REWARD, DAILY_COMBO_REWARD, BOOST_COSTS, AIRDROP_CONFIG, getCardUpgradeCost, getCardTotalProfit } from './lib/constants';
-import confetti from 'canvas-confetti';
+import { fireConfetti, clearConfetti } from './lib/confetti';
 import WebApp from '@twa-dev/sdk';
 import { hapticFeedback, hapticNotification } from './lib/telegram';
 import { TonConnectButton, useTonConnectUI, useTonWallet } from '@tonconnect/ui-react';
@@ -108,6 +108,22 @@ export default function App() {
   const isComboClaimedToday = !!(user?.dailyCombo?.claimed && isSameDayTs(user?.dailyCombo?.lastUpdated));
   const todayComboCards = isSameDayTs(user?.dailyCombo?.lastUpdated) ? (user?.dailyCombo?.cards || []) : [];
 
+  // Clear any active confetti on tab switch or when the Mini App is hidden so it never freezes on screen
+  useEffect(() => {
+    clearConfetti();
+  }, [activeTab]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') clearConfetti();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearConfetti();
+    };
+  }, []);
+
   // Simple Router based on path/search/hash
   useEffect(() => {
     const handlePathChange = () => {
@@ -193,9 +209,9 @@ export default function App() {
       
       await verifyWallet(`AUTO_TON_${proofHash}`, true);
       
-      confetti({
-        particleCount: 200,
-        spread: 90,
+      fireConfetti({
+        particleCount: 70,
+        spread: 75,
         origin: { y: 0.5 },
         colors: ['#0088CC', '#f3ba2f', '#ffffff']
       });
@@ -271,7 +287,7 @@ export default function App() {
         body: { taskId }
       });
       if (res.user) setUser(res.user);
-      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+      fireConfetti({ particleCount: 55, spread: 65, origin: { y: 0.6 } });
       hapticNotification('success');
       alert("Verification successful! Reward added.");
     } catch (err: any) {
@@ -296,7 +312,7 @@ export default function App() {
         body: { taskId }
       });
       if (res.user) setUser(res.user);
-      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+      fireConfetti({ particleCount: 55, spread: 65, origin: { y: 0.6 } });
       hapticNotification('success');
       alert(`Milestone reached! ${(res.reward || reward).toLocaleString()} coins added.`);
     } catch (err: any) {
@@ -321,24 +337,7 @@ export default function App() {
         setUpgradedLevelInfo(targetNextLevel);
         setShowLevelUpSuccess(true);
         
-        // Celebratory Effects
-        const duration = 3 * 1000;
-        const animationEnd = Date.now() + duration;
-        const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 130 };
-
-        const randomInRange = (min: number, max: number) => Math.random() * (max - min) + min;
-
-        const interval: any = setInterval(function() {
-          const timeLeft = animationEnd - Date.now();
-
-          if (timeLeft <= 0) {
-            return clearInterval(interval);
-          }
-
-          const particleCount = 50 * (timeLeft / duration);
-          confetti({ ...defaults, particleCount, origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 } });
-          confetti({ ...defaults, particleCount, origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 } });
-        }, 250);
+        fireConfetti({ particleCount: 70, spread: 80, origin: { y: 0.55 }, zIndex: 130 });
 
         hapticNotification('success');
       } catch (err) {
@@ -435,8 +434,8 @@ export default function App() {
           body: { adId: task.id, tzOffsetMinutes: getTzOffsetMinutes() }
         });
         if (res.user) setUser(res.user);
-        confetti({
-          particleCount: 100,
+        fireConfetti({
+          particleCount: 50,
           spread: 50,
           origin: { y: 0.7 },
           colors: ['#f3ba2f', '#ffffff']
@@ -1003,7 +1002,7 @@ export default function App() {
                               });
                               
                               // Celebratory Effects
-                              confetti({ particleCount: 120, spread: 60, origin: { y: 0.6 } });
+                              fireConfetti({ particleCount: 55, spread: 60, origin: { y: 0.6 } });
                               hapticNotification('success');
                           } catch (err) {
                               console.error("Card upgrade error:", err);
@@ -1684,7 +1683,7 @@ export default function App() {
                             await fullRefill();
                             setShowBoosts(false);
                             setShowEnergyRefillSuccess(true);
-                            confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+                            fireConfetti({ particleCount: 60, spread: 65, origin: { y: 0.6 } });
                             hapticNotification('success');
                         }
                     }}
@@ -1728,7 +1727,7 @@ export default function App() {
                                     ...boost,
                                     newLevel: level + 1
                                 });
-                                confetti({ particleCount: 120, spread: 60, origin: { y: 0.6 } });
+                                fireConfetti({ particleCount: 55, spread: 60, origin: { y: 0.6 } });
                                 hapticNotification('success');
                             }
                         }}
