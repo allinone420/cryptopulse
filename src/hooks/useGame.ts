@@ -293,6 +293,9 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
 
   const [loading, setLoading] = useState(!skipInit);
   const [syncing, setSyncing] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authAttempt, setAuthAttempt] = useState(0);
   const [settings, setSettings] = useState<any>(null);
   const [myReferrals, setMyReferrals] = useState<any[]>([]);
 
@@ -336,9 +339,24 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
     }
 
     let cancelled = false;
+    const waitForInitData = async () => {
+      let ctx = getTelegramContext();
+      if (ctx.initData) return ctx;
+      for (let i = 0; i < 4; i++) {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        if (cancelled) return ctx;
+        ctx = getTelegramContext();
+        if (ctx.initData) return ctx;
+      }
+      return ctx;
+    };
+
     const initCloudflare = async () => {
+      setLoading(true);
+      setAuthError(null);
       try {
-        const { initData, startParam } = getTelegramContext();
+        const { initData, startParam } = await waitForInitData();
+        if (cancelled) return;
         const res = await cfFetch<{ token: string; user: UserData; settings: any }>('/api/auth/telegram', {
           method: 'POST',
           token: null,
@@ -355,17 +373,19 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
         const sanitized = applyOfflineAndSanitize(res.user, Date.now());
         loadedAuthoritativeServerDocRef.current = true;
         hasSyncedFromServerRef.current = true;
+        setIsAuthenticated(true);
+        setAuthError(null);
         lastSyncedCoinsRef.current = Number.isFinite(res.user?.coins) ? res.user.coins : 0;
         setUser(sanitized);
       } catch (err: any) {
         console.warn('Cloudflare auth notice:', err);
         if (!cancelled) {
-          const localSaved = getLocalUser();
-          if (localSaved) {
-            setUser(applyOfflineAndSanitize(localSaved, Date.now()));
-          }
+          setCfUserToken(null);
+          loadedAuthoritativeServerDocRef.current = false;
+          hasSyncedFromServerRef.current = false;
+          setIsAuthenticated(false);
           setSettings((prev: any) => prev || defaultSettings);
-          hasSyncedFromServerRef.current = true;
+          setAuthError(err?.message || 'Could not sign in with Telegram. Please reopen from the bot.');
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -376,7 +396,11 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
     return () => {
       cancelled = true;
     };
-  }, [skipInit, setUser]);
+  }, [skipInit, setUser, authAttempt]);
+
+  const retryAuth = useCallback(() => {
+    setAuthAttempt(n => n + 1);
+  }, []);
 
   // 1-second local passive income & energy regeneration ticker
   const tickProgress = useCallback(() => {
@@ -629,12 +653,12 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
     }
   }, [setUser]);
 
-  const claimDailyReward = useCallback(async () => {
-    if (isClaimingRef.current) return;
+  const claimDailyReward = useCallback(async (): Promise<boolean> => {
+    if (isClaimingRef.current) return false;
     isClaimingRef.current = true;
     try {
       const current = latestUserRef.current;
-      if (!current || current.status === 'banned') return;
+      if (!current || current.status === 'banned') return false;
       try {
         const res = await cfFetch<{ user: UserData }>('/api/action/daily-reward', {
           method: 'POST',
@@ -645,13 +669,18 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
           setUser(res.user);
           hapticFeedback();
           confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+          return true;
         }
+        return false;
       } catch (err: any) {
         if (err?.data?.alreadyClaimed) {
           if (err.data.user) setUser(err.data.user);
           alert('You already claimed your reward today!');
+          return true;
         } else {
           console.error('Daily claim failed:', err);
+          alert(err?.message || 'Failed to claim daily reward. Please reopen the app and try again.');
+          return false;
         }
       }
     } finally {
@@ -810,7 +839,8 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
   }, [setUser]);
 
   return {
-    user, loading, syncing, tap, levelUp, buyCard, setUser, settings, myReferrals,
+    user, loading, syncing, authError, isAuthenticated, retryAuth,
+    tap, levelUp, buyCard, setUser, settings, myReferrals,
     upgradeBoost, fullRefill, claimCipher, claimCombo, claimDailyReward, verifyWallet,
     stakeTokens, claimStakingYield, unstakeTokens, claimAirdropTokens
   };

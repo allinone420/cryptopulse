@@ -37,7 +37,8 @@ export default function App() {
   };
 
   const { 
-    user, loading, syncing, tap, levelUp, buyCard, setUser, settings, myReferrals,
+    user, loading, syncing, authError, isAuthenticated, retryAuth,
+    tap, levelUp, buyCard, setUser, settings, myReferrals,
     upgradeBoost, fullRefill, claimCipher, claimCombo, claimDailyReward, verifyWallet,
     stakeTokens, claimStakingYield, unstakeTokens, claimAirdropTokens
   } = useGame(activeTab, isAdminPath);
@@ -79,6 +80,7 @@ export default function App() {
   const [verifyingTask, setVerifyingTask] = useState<string | null>(null);
   const [taps, setTaps] = useState<{ id: number; x: number; y: number; value: number }[]>([]);
   const [showDaily, setShowDaily] = useState(false);
+  const [isClaimingDaily, setIsClaimingDaily] = useState(false);
   const [showCipher, setShowCipher] = useState(false);
   const [showCombo, setShowCombo] = useState(false);
   const [showBoosts, setShowBoosts] = useState(false);
@@ -349,9 +351,9 @@ export default function App() {
     }
   };
 
-  // Daily Reward Check
+  // Daily Reward Check (only after verified server authentication)
   useEffect(() => {
-    if (!user || loading) return;
+    if (!user || loading || !isAuthenticated || authError) return;
 
     const checkDaily = () => {
       const now = new Date();
@@ -389,11 +391,19 @@ export default function App() {
     };
 
     checkDaily();
-  }, [user?.uid, loading]);
+  }, [user?.uid, loading, isAuthenticated, authError]);
 
-  const claimDaily = () => {
-    claimDailyReward();
-    setShowDaily(false);
+  const claimDaily = async () => {
+    if (isClaimingDaily) return;
+    setIsClaimingDaily(true);
+    try {
+      const ok = await claimDailyReward();
+      if (ok) {
+        setShowDaily(false);
+      }
+    } finally {
+      setIsClaimingDaily(false);
+    }
   };
 
 
@@ -1073,11 +1083,36 @@ export default function App() {
     return <AdminPanel />;
   }
 
-  if (loading && !user) {
+  if (loading && (!user || !isAuthenticated)) {
     return (
       <div className="min-h-screen bg-[#0a0b0d] flex flex-col items-center justify-center gap-4">
         <div className="w-16 h-16 border-4 border-[#f3ba2f] border-t-transparent rounded-full animate-spin" />
         <p className="text-[#f3ba2f] font-bold uppercase tracking-widest text-xs">SatoCryp Initializing...</p>
+      </div>
+    );
+  }
+
+  if (authError && !isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-[#0a0b0d] flex items-center justify-center p-6 text-center text-white font-sans">
+        <div className="w-full max-w-sm bg-[#16191f] border border-[#f3ba2f]/25 rounded-3xl p-7 flex flex-col items-center gap-5 shadow-2xl">
+          <div className="w-16 h-16 rounded-2xl bg-[#f3ba2f]/15 border border-[#f3ba2f]/30 flex items-center justify-center text-[#f3ba2f]">
+            <AlertCircle size={32} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <h2 className="text-xl font-black uppercase tracking-tight text-white">Sign-In Required</h2>
+            <p className="text-xs text-white/75 leading-relaxed break-words">{authError}</p>
+            <p className="text-[11px] text-white/45 leading-relaxed">
+              Open SatoCryp from your Telegram Bot Mini App button (@{BOT_USERNAME}) and tap Retry.
+            </p>
+          </div>
+          <button
+            onClick={retryAuth}
+            className="w-full bg-[#f3ba2f] text-black py-3.5 rounded-2xl font-black uppercase text-xs tracking-widest active:scale-95 transition-transform"
+          >
+            Retry Connection
+          </button>
+        </div>
       </div>
     );
   }
@@ -1264,9 +1299,10 @@ export default function App() {
 
               <button 
                 onClick={claimDaily}
-                className="w-full bg-[#f3ba2f] text-black py-4 rounded-2xl font-black uppercase text-sm tracking-widest shadow-xl shadow-[#f3ba2f]/20"
+                disabled={isClaimingDaily}
+                className="w-full bg-[#f3ba2f] text-black py-4 rounded-2xl font-black uppercase text-sm tracking-widest shadow-xl shadow-[#f3ba2f]/20 disabled:opacity-60"
               >
-                Claim Reward
+                {isClaimingDaily ? 'Claiming...' : 'Claim Reward'}
               </button>
             </motion.div>
           </div>
