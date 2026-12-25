@@ -11,7 +11,7 @@ export interface GlobalSettings {
   passiveCommission: number;
   adsEnabled: boolean;
   adTasks?: AdTask[];
-  tgBotToken?: string;
+  tgBotConfigured?: boolean;
   tgChannelId?: string;
   dailyCipherWord?: string;
   dailyCipherReward?: number;

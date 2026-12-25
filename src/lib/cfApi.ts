@@ -1,14 +1,6 @@
 const rawApiUrl = (import.meta.env.VITE_CF_API_URL || '').trim().replace(/\/+$/, '');
-const explicitMode = (import.meta.env.VITE_BACKEND_MODE || '').trim().toLowerCase();
 
-/**
- * Dual-backend safety switch:
- * - Default (no VITE_CF_API_URL): stays on Firebase so the existing version keeps working cleanly.
- * - Cloudflare mode: enabled when VITE_CF_API_URL is set (unless VITE_BACKEND_MODE=firebase).
- * - Instant rollback: set VITE_BACKEND_MODE=firebase or remove VITE_CF_API_URL and rebuild.
- */
 export const CF_API_URL = rawApiUrl;
-export const IS_CLOUDFLARE_MODE = explicitMode !== 'firebase' && rawApiUrl.length > 0;
 
 const USER_TOKEN_KEY = 'satocryp_cf_user_token';
 const ADMIN_TOKEN_KEY = 'satocryp_cf_admin_token';

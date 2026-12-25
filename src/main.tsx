@@ -25,7 +25,7 @@ const getManifestUrl = () => {
       return `${url.origin}${basePath}/tonconnect-manifest.json`;
     }
   } catch (e) {}
-  return 'https://allinone420.github.io/cryptopulse/tonconnect-manifest.json';
+  return 'https://satocryp.xyz/tonconnect-manifest.json';
 };
 
 const manifestUrl = getManifestUrl();

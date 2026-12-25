@@ -1,14 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { db, auth } from '../lib/firebase';
-import { collection, getDocs, query, orderBy, deleteDoc, doc, where, Timestamp, getCountFromServer, limit } from 'firebase/firestore';
-import { signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserSessionPersistence } from 'firebase/auth';
 import { UserData } from '../types/game';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Users, BarChart3, List, Trash2, X, Menu, Search, LogOut, ChevronRight, Calendar, Lock, Mail, Zap, Wallet, Settings, Check, PlayCircle, Filter } from 'lucide-react';
-import { handleFirestoreError, OperationType } from '../lib/firestoreUtils';
-import { setDoc, serverTimestamp, getDoc, updateDoc } from 'firebase/firestore';
-import { MINE_CARDS, AIRDROP_CONFIG, getCardTotalProfit } from '../lib/constants';
-import { IS_CLOUDFLARE_MODE, cfFetch, getCfAdminToken, setCfAdminToken } from '../lib/cfApi';
+import { Users, BarChart3, List, Trash2, X, Menu, Search, LogOut, ChevronRight, Calendar, Lock, Mail, Zap, Wallet, Settings, Check, PlayCircle } from 'lucide-react';
+import { MINE_CARDS } from '../lib/constants';
+import { cfFetch, getCfAdminToken, setCfAdminToken } from '../lib/cfApi';
 
 export default function AdminPanel() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -33,7 +28,6 @@ export default function AdminPanel() {
   const [passiveCommission, setPassiveCommission] = useState(10);
   const [adsEnabled, setAdsEnabled] = useState(true);
   const [adTasks, setAdTasks] = useState<any[]>([]); // Array of {id, title, reward, type}
-  const [tgBotToken, setTgBotToken] = useState('');
   const [tgChannelId, setTgChannelId] = useState('');
   const [dailyCipherWord, setDailyCipherWord] = useState('');
   const [dailyCipherReward, setDailyCipherReward] = useState(1000000);
@@ -66,128 +60,52 @@ export default function AdminPanel() {
     setAdTasks(adTasks.filter(t => t.id !== id));
   };
 
-  const ADMIN_EMAILS = ["md.khotiborrahman@gmail.com"];
-  const ADMIN_UIDS = ["exJ8T8grBxVQPmIdQXJu5259dFl2"];
-
-  const checkIsAdmin = (user: any) => {
-    if (!user) return false;
-    if (user.isAnonymous) return false;
-    return ADMIN_EMAILS.includes(user.email) || ADMIN_UIDS.includes(user.uid);
-  };
-
   const [checkingAuth, setCheckingAuth] = useState(true);
 
   useEffect(() => {
-    if (IS_CLOUDFLARE_MODE) {
-      const token = getCfAdminToken();
-      if (!token) {
-        setIsAuthenticated(false);
-        setAdminUser(null);
-        setCheckingAuth(false);
-        return;
-      }
-      let decodedEmail = 'Administrator';
-      try {
-        const part = token.split('.')[1];
-        if (part) {
-          const payload = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
-          if (payload?.email) decodedEmail = payload.email;
-        }
-      } catch {}
-      setAdminUser({ email: decodedEmail, uid: decodedEmail });
-      setIsAuthenticated(true);
-      setCheckingAuth(false);
-      fetchStats();
-      return;
-    }
-
-    if (!auth) {
+    const token = getCfAdminToken();
+    if (!token) {
+      setIsAuthenticated(false);
+      setAdminUser(null);
       setCheckingAuth(false);
       return;
     }
-
-    // Safety timeout: If auth hasn't responded in 5 seconds, stop loading
-    const safetyTimeout = setTimeout(() => {
-      setCheckingAuth(false);
-    }, 5000);
-
-    // Immediate check if currentUser is already synchronously available
-    if (auth.currentUser && !auth.currentUser.isAnonymous && !isAuthenticated) {
-      setAdminUser(auth.currentUser);
-      if (checkIsAdmin(auth.currentUser)) {
-        setIsAuthenticated(true);
-        fetchStats();
+    let decodedEmail = 'Administrator';
+    try {
+      const part = token.split('.')[1];
+      if (part) {
+        const payload = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
+        if (payload?.email) decodedEmail = payload.email;
       }
-      setCheckingAuth(false);
-      clearTimeout(safetyTimeout);
-    }
-
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      clearTimeout(safetyTimeout);
-      if (user && !user.isAnonymous) {
-        setAdminUser(user);
-        // Only auto-authenticate if they fulfill admin criteria
-        if (checkIsAdmin(user) && !isAuthenticated) {
-          setIsAuthenticated(true);
-          fetchStats();
-        } else if (!checkIsAdmin(user)) {
-          // If logged in but not admin, stay on login screen but show email
-          setIsAuthenticated(false);
-          if (user.email && !ADMIN_EMAILS.includes(user.email)) {
-            setError(`Account ${user.email} is not authorized for admin access.`);
-          }
-        }
-      } else {
-        setIsAuthenticated(false);
-        setAdminUser(null);
-      }
-      setCheckingAuth(false);
-    });
-    return () => unsubscribe();
+    } catch {}
+    setAdminUser({ email: decodedEmail, uid: decodedEmail });
+    setIsAuthenticated(true);
+    setCheckingAuth(false);
+    fetchStats();
   }, []);
 
   const saveSettings = async () => {
     setSavingSettings(true);
     try {
       const parsedComboCards = dailyComboCards.split(',').map(s => s.trim()).filter(Boolean);
-      if (IS_CLOUDFLARE_MODE) {
-        await cfFetch('/api/admin/settings', {
-          method: 'PUT',
-          admin: true,
-          body: {
-            referrerReward,
-            refereeReward,
-            passiveCommission,
-            adsEnabled,
-            adTasks,
-            tgChannelId,
-            dailyCipherWord,
-            dailyCipherReward,
-            dailyComboCards: parsedComboCards,
-            dailyComboReward,
-            airdropMessage,
-            airdropStatus
-          }
-        });
-        alert("Settings saved successfully!");
-        return;
-      }
-      if (!db) throw new Error("DB not initialized");
-      await setDoc(doc(db, 'settings', 'global'), {
-        referrerReward,
-        refereeReward,
-        passiveCommission,
-        adsEnabled,
-        adTasks,
-        tgBotToken,
-        tgChannelId,
-        dailyCipherWord,
-        dailyCipherReward,
-        dailyComboCards: dailyComboCards.split(',').map(s => s.trim()).filter(Boolean),
-        dailyComboReward,
-        updatedAt: serverTimestamp(),
-        updatedBy: adminUser?.email || 'Admin'
-      }, { merge: true });
+      await cfFetch('/api/admin/settings', {
+        method: 'PUT',
+        admin: true,
+        body: {
+          referrerReward,
+          refereeReward,
+          passiveCommission,
+          adsEnabled,
+          adTasks,
+          tgChannelId,
+          dailyCipherWord,
+          dailyCipherReward,
+          dailyComboCards: parsedComboCards,
+          dailyComboReward,
+          airdropMessage,
+          airdropStatus
+        }
+      });
       alert("Settings saved successfully!");
     } catch (err: any) {
       console.error("Failed to save settings:", err);
@@ -196,46 +114,16 @@ export default function AdminPanel() {
       setSavingSettings(false);
     }
   };
+
   const calculateAirdropScores = async () => {
     setCalculatingScores(true);
     try {
-      if (IS_CLOUDFLARE_MODE) {
-        const res = await cfFetch<{ ok: boolean; processed: number }>('/api/admin/calculate-scores', {
-          method: 'POST',
-          admin: true
-        });
-        alert(`Successfully synchronized scores for ${res.processed} users.`);
-        fetchStats();
-        return;
-      }
-      if (!db) return;
-      
-      const batchSize = 50;
-      let processed = 0;
-      
-      for (let i = 0; i < users.length; i += batchSize) {
-        const chunk = users.slice(i, i + batchSize);
-        await Promise.all(chunk.map(async (u) => {
-          const passiveIncome = Object.entries(u.mineCards || {}).reduce((acc, [cardId, level]) => {
-             const card = MINE_CARDS.find(c => c.id === cardId);
-             if (!card || level <= 0) return acc;
-             return acc + getCardTotalProfit(card.baseProfit, level);
-          }, 0);
-
-          const score = Math.floor(
-            (u.totalCoins * AIRDROP_CONFIG.WEIGHTS.COINS) +
-            (passiveIncome * AIRDROP_CONFIG.WEIGHTS.PROFIT_PER_HOUR) +
-            ((u.referralCount || 0) * AIRDROP_CONFIG.WEIGHTS.REFERRALS)
-          );
-
-          await updateDoc(doc(db, 'users', u.uid), { airdropScore: score });
-          return score;
-        }));
-        processed += chunk.length;
-      }
-      
-      alert(`Successfully synchronized scores for ${processed} users.`);
-      fetchStats(); // Using fetchStats instead of fetchUsers as it probably re-triggers data load
+      const res = await cfFetch<{ ok: boolean; processed: number }>('/api/admin/calculate-scores', {
+        method: 'POST',
+        admin: true
+      });
+      alert(`Successfully synchronized scores for ${res.processed} users.`);
+      fetchStats();
     } catch (err) {
       console.error("Scoring failed:", err);
       alert("Failed to calculate scores.");
@@ -247,22 +135,14 @@ export default function AdminPanel() {
   const approveVerification = async (userId: string) => {
     if (!window.confirm("Mark this user as verified?")) return;
     try {
-      if (IS_CLOUDFLARE_MODE) {
-        await cfFetch(`/api/admin/users/${encodeURIComponent(userId)}/verify`, {
-          method: 'POST',
-          admin: true
-        });
-        setUsers(prev => prev.map(u => u.uid === userId ? { ...u, isVerified: true } : u));
-        if (selectedUser?.uid === userId) setSelectedUser({ ...selectedUser, isVerified: true });
-        return;
-      }
-      if (!db) return;
-      await updateDoc(doc(db, 'users', userId), { isVerified: true });
+      await cfFetch(`/api/admin/users/${encodeURIComponent(userId)}/verify`, {
+        method: 'POST',
+        admin: true
+      });
       setUsers(prev => prev.map(u => u.uid === userId ? { ...u, isVerified: true } : u));
       if (selectedUser?.uid === userId) setSelectedUser({ ...selectedUser, isVerified: true });
     } catch (err: any) {
-      if (IS_CLOUDFLARE_MODE) alert(err?.message || 'Verification failed.');
-      else handleFirestoreError(err, OperationType.UPDATE, `users/${userId}`);
+      alert(err?.message || 'Verification failed.');
     }
   };
 
@@ -278,173 +158,63 @@ export default function AdminPanel() {
     setLoading(true);
     setError(null);
     try {
-      if (IS_CLOUDFLARE_MODE) {
-        const res = await cfFetch<{ token: string; admin: { email: string; uid: string } }>('/api/admin/login', {
-          method: 'POST',
-          token: null,
-          body: { email: email.trim(), password }
-        });
-        setCfAdminToken(res.token);
-        setAdminUser(res.admin);
-        setIsAuthenticated(true);
-        await fetchStats();
-        return;
-      }
-
-      if (!auth) throw new Error("Auth not initialized");
-      
-      // Use session persistence for better reliability in sandboxed iframes
-      await setPersistence(auth, browserSessionPersistence);
-      
-      const userCredential = await signInWithEmailAndPassword(auth, email.trim(), password);
-      const user = userCredential.user;
-      
-      if (checkIsAdmin(user)) {
-        setIsAuthenticated(true);
-        fetchStats();
-      } else {
-        // If not an admin, we must sign out to prevent the session from persisting
-        await signOut(auth);
-        throw new Error("Access Denied: Your account (" + user.email + ") is not listed as an administrator.");
-      }
+      const res = await cfFetch<{ token: string; admin: { email: string; uid: string } }>('/api/admin/login', {
+        method: 'POST',
+        token: null,
+        body: { email: email.trim(), password }
+      });
+      setCfAdminToken(res.token);
+      setAdminUser(res.admin);
+      setIsAuthenticated(true);
+      await fetchStats();
     } catch (err: any) {
       console.error("Login failed:", err);
-      let msg = "Invalid login credentials.";
-      if (err.code === "auth/user-not-found") msg = "No administrator account found with this email.";
-      else if (err.code === "auth/wrong-password") msg = "Incorrect password.";
-      else if (err.code === "auth/invalid-credential") msg = "The email or password you entered is incorrect.";
-      else if (err.code === "auth/network-request-failed") msg = "Network error. Please check your connection.";
-      else if (err.code === "auth/too-many-requests") msg = "Access blocked due to many failed attempts. Try again later.";
-      else if (err.message) {
-        // Strip Firebase prefix if present
-        msg = err.message.replace(/^Firebase:\s*Error\s*\(([^)]+)\)\.?\s*/i, '$1').replace(/-/g, ' ');
-        // Capitalize first letter
-        msg = msg.charAt(0).toUpperCase() + msg.slice(1);
-      }
-      
-      setError(msg);
+      setError(err?.message || "Invalid login credentials.");
     } finally {
       setLoading(false);
     }
   };
 
   const handleLogout = async () => {
-    try {
-      if (IS_CLOUDFLARE_MODE) {
-        setCfAdminToken(null);
-        setIsAuthenticated(false);
-        setUsers([]);
-        setAdminUser(null);
-        return;
-      }
-      await signOut(auth);
-      setIsAuthenticated(false);
-      setUsers([]);
-      setAdminUser(null);
-    } catch (err) {
-      console.error("Logout failed:", err);
-    }
+    setCfAdminToken(null);
+    setIsAuthenticated(false);
+    setUsers([]);
+    setAdminUser(null);
   };
 
   const fetchStats = async () => {
     setLoading(true);
     setError(null);
     try {
-      if (IS_CLOUDFLARE_MODE) {
-        const res = await cfFetch<{
-          stats: { totalUsers: number; activeUsers: number; totalCoins: number; totalReferrals: number };
-          users: UserData[];
-          settings: any;
-        }>('/api/admin/stats', { admin: true });
+      const res = await cfFetch<{
+        stats: { totalUsers: number; activeUsers: number; totalCoins: number; totalReferrals: number };
+        users: UserData[];
+        settings: any;
+      }>('/api/admin/stats', { admin: true });
 
-        const s = res.settings || {};
-        setReferrerReward(s.referrerReward ?? 5000);
-        setRefereeReward(s.refereeReward ?? 2500);
-        setPassiveCommission(s.passiveCommission ?? 10);
-        setAdsEnabled(s.adsEnabled !== undefined ? s.adsEnabled : true);
-        setAdTasks(s.adTasks || []);
-        setTgChannelId(s.tgChannelId || '');
-        setTgBotConfigured(!!s.tgBotConfigured);
-        setDailyCipherWord(s.dailyCipherWord || '');
-        setDailyCipherReward(s.dailyCipherReward ?? 1000000);
-        setDailyComboCards((s.dailyComboCards || []).join(', '));
-        setDailyComboReward(s.dailyComboReward ?? 5000000);
-        if (s.airdropMessage) setAirdropMessage(s.airdropMessage);
-        if (s.airdropStatus) setAirdropStatus(s.airdropStatus);
+      const s = res.settings || {};
+      setReferrerReward(s.referrerReward ?? 5000);
+      setRefereeReward(s.refereeReward ?? 2500);
+      setPassiveCommission(s.passiveCommission ?? 10);
+      setAdsEnabled(s.adsEnabled !== undefined ? s.adsEnabled : true);
+      setAdTasks(s.adTasks || []);
+      setTgChannelId(s.tgChannelId || '');
+      setTgBotConfigured(!!s.tgBotConfigured);
+      setDailyCipherWord(s.dailyCipherWord || '');
+      setDailyCipherReward(s.dailyCipherReward ?? 1000000);
+      setDailyComboCards((s.dailyComboCards || []).join(', '));
+      setDailyComboReward(s.dailyComboReward ?? 5000000);
+      if (s.airdropMessage) setAirdropMessage(s.airdropMessage);
+      if (s.airdropStatus) setAirdropStatus(s.airdropStatus);
 
-        setTotalUsers(res.stats?.totalUsers || 0);
-        setActiveUsers(res.stats?.activeUsers || 0);
-        setTotalCoins(res.stats?.totalCoins || 0);
-        setTotalReferrals(res.stats?.totalReferrals || 0);
-        setUsers(res.users || []);
-        return;
-      }
-
-      if (!db) throw new Error("Database not initialized");
-      
-      // Fetch Settings
-      const settingsSnap = await getDoc(doc(db, 'settings', 'global'));
-      if (settingsSnap.exists()) {
-        const data = settingsSnap.data();
-        setReferrerReward(data.referrerReward || 5000);
-        setRefereeReward(data.refereeReward || 2500);
-        setPassiveCommission(data.passiveCommission || 10);
-        setAdsEnabled(data.adsEnabled !== undefined ? data.adsEnabled : true);
-        setAdTasks(data.adTasks || []);
-        setTgBotToken(data.tgBotToken || '');
-        setTgChannelId(data.tgChannelId || '');
-        setDailyCipherWord(data.dailyCipherWord || '');
-        setDailyCipherReward(data.dailyCipherReward || 1000000);
-        setDailyComboCards((data.dailyComboCards || []).join(', '));
-        setDailyComboReward(data.dailyComboReward || 5000000);
-      }
-      const coll = collection(db, 'users');
-      let countSnapshot;
-      try {
-        countSnapshot = await getCountFromServer(coll);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.GET, 'users_count');
-        return;
-      }
-      setTotalUsers(countSnapshot.data().count);
-
-      // Get Top Users (for the list)
-      const q = query(collection(db, 'users'), orderBy('totalCoins', 'desc'), limit(100));
-      let snap;
-      try {
-        snap = await getDocs(q);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.LIST, 'users_top_100');
-        return;
-      }
-      const rawUsers = snap.docs.map(doc => doc.data() as UserData).filter(u => (u as any).status !== 'merged');
-      const seenTgIds = new Set<number>();
-      const allUsers = rawUsers.filter(u => {
-        if (u.telegramId && u.telegramId > 0) {
-          if (seenTgIds.has(u.telegramId)) return false;
-          seenTgIds.add(u.telegramId);
-        }
-        return true;
-      });
-      setUsers(allUsers);
-      
-      // Calculate Aggregates (from top users as a sample)
-      let coins = 0;
-      let refs = 0;
-      allUsers.forEach(u => {
-        coins += (u.totalCoins || 0);
-        refs += (u.referralCount || 0);
-      });
-      setTotalCoins(coins);
-      setTotalReferrals(refs);
-      
-      // Calculate Active Users (Last 24h)
-      const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
-      const active = allUsers.filter(u => u.lastActive && u.lastActive > oneDayAgo);
-      setActiveUsers(active.length);
+      setTotalUsers(res.stats?.totalUsers || 0);
+      setActiveUsers(res.stats?.activeUsers || 0);
+      setTotalCoins(res.stats?.totalCoins || 0);
+      setTotalReferrals(res.stats?.totalReferrals || 0);
+      setUsers(res.users || []);
     } catch (err: any) {
       console.error("Failed to fetch admin data:", err);
-      if (IS_CLOUDFLARE_MODE && err?.status === 401) {
+      if (err?.status === 401) {
         setCfAdminToken(null);
         setIsAuthenticated(false);
         setAdminUser(null);
@@ -466,45 +236,12 @@ export default function AdminPanel() {
     setLoading(true);
     try {
       const term = searchTerm.trim();
-      if (IS_CLOUDFLARE_MODE) {
-        const res = await cfFetch<{ users: UserData[] }>(`/api/admin/users/search?q=${encodeURIComponent(term)}`, {
-          admin: true
-        });
-        setUsers(res.users || []);
-        return;
-      }
-      // Search by Telegram ID (if numeric), Username, or Wallet Address
-      let q;
-      if (!isNaN(Number(term))) {
-        q = query(collection(db, 'users'), where('telegramId', '==', Number(term)));
-      } else if (term.startsWith('0x') || term.startsWith('EQ') || term.length > 25) {
-        // Search by Wallet or UID
-        // Try walletAddress first
-        const walletSnap = await getDocs(query(collection(db, 'users'), where('walletAddress', '==', term)));
-        if (!walletSnap.empty) {
-          setUsers(walletSnap.docs.map(doc => doc.data() as UserData));
-          setLoading(false);
-          return;
-        }
-        q = query(collection(db, 'users'), where('uid', '==', term));
-      } else {
-        q = query(collection(db, 'users'), where('username', '==', term));
-      }
-      
-      const snap = await getDocs(q);
-      const foundUsers = snap.docs.map(doc => doc.data() as UserData);
-      
-      if (foundUsers.length === 0 && term.length > 5) {
-        // Try searching by UID if it looks like one
-        const uidSnap = await getDocs(query(collection(db, 'users'), where('uid', '==', term)));
-        const foundByUid = uidSnap.docs.map(doc => doc.data() as UserData);
-        setUsers(foundByUid);
-      } else {
-        setUsers(foundUsers);
-      }
+      const res = await cfFetch<{ users: UserData[] }>(`/api/admin/users/search?q=${encodeURIComponent(term)}`, {
+        admin: true
+      });
+      setUsers(res.users || []);
     } catch (err: any) {
-      if (IS_CLOUDFLARE_MODE) setError(err?.message || 'Search failed.');
-      else handleFirestoreError(err, OperationType.LIST, `users_search_${searchTerm}`);
+      setError(err?.message || 'Search failed.');
     } finally {
       setLoading(false);
     }
@@ -515,30 +252,18 @@ export default function AdminPanel() {
     if (!window.confirm(`Are you sure you want to ${newStatus === 'banned' ? 'BAN' : 'UNBAN'} this user?`)) return;
     
     try {
-      if (IS_CLOUDFLARE_MODE) {
-        await cfFetch(`/api/admin/users/${encodeURIComponent(userId)}/ban`, {
-          method: 'POST',
-          admin: true,
-          body: { status: newStatus }
-        });
-        setUsers(prev => prev.map(u => u.uid === userId ? { ...u, status: newStatus as any } : u));
-        if (selectedUser?.uid === userId) {
-          setSelectedUser({ ...selectedUser, status: newStatus as any });
-        }
-        alert(`User ${newStatus === 'banned' ? 'banned' : 'unbanned'} successfully.`);
-        return;
-      }
-      if (!db) throw new Error("DB not initialized");
-      const userRef = doc(db, 'users', userId);
-      await updateDoc(userRef, { status: newStatus });
+      await cfFetch(`/api/admin/users/${encodeURIComponent(userId)}/ban`, {
+        method: 'POST',
+        admin: true,
+        body: { status: newStatus }
+      });
       setUsers(prev => prev.map(u => u.uid === userId ? { ...u, status: newStatus as any } : u));
       if (selectedUser?.uid === userId) {
         setSelectedUser({ ...selectedUser, status: newStatus as any });
       }
       alert(`User ${newStatus === 'banned' ? 'banned' : 'unbanned'} successfully.`);
     } catch (err: any) {
-      if (IS_CLOUDFLARE_MODE) alert(err?.message || 'Action failed.');
-      else handleFirestoreError(err, OperationType.UPDATE, `users/${userId}`);
+      alert(err?.message || 'Action failed.');
     }
   };
 
@@ -546,26 +271,16 @@ export default function AdminPanel() {
     if (!window.confirm("Are you sure you want to delete this user? This cannot be undone.")) return;
     
     try {
-      if (IS_CLOUDFLARE_MODE) {
-        await cfFetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
-          method: 'DELETE',
-          admin: true
-        });
-        setUsers(prev => prev.filter(u => u.uid !== userId));
-        setTotalUsers(prev => Math.max(0, prev - 1));
-        setSelectedUser(null);
-        alert("User deleted successfully.");
-        return;
-      }
-      if (!db) throw new Error("DB not initialized");
-      await deleteDoc(doc(db, 'users', userId));
+      await cfFetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+        admin: true
+      });
       setUsers(prev => prev.filter(u => u.uid !== userId));
-      setTotalUsers(prev => prev - 1);
+      setTotalUsers(prev => Math.max(0, prev - 1));
       setSelectedUser(null);
       alert("User deleted successfully.");
     } catch (err: any) {
-      if (IS_CLOUDFLARE_MODE) alert(err?.message || 'Delete failed.');
-      else handleFirestoreError(err, OperationType.DELETE, `users/${userId}`);
+      alert(err?.message || 'Delete failed.');
     }
   };
 
@@ -940,24 +655,14 @@ export default function AdminPanel() {
                 <div className="flex flex-col gap-6">
                   <div className="flex flex-col gap-2">
                     <label className="text-[10px] uppercase font-black text-text-secondary tracking-widest ml-1">Bot API Token</label>
-                    {IS_CLOUDFLARE_MODE ? (
-                      <div className="bg-black/40 border border-white/10 p-4 rounded-xl flex items-center justify-between gap-3">
-                        <p className="text-xs text-text-secondary leading-relaxed">
-                          Stored securely in Cloudflare Worker secret (<span className="font-mono text-white">TG_BOT_TOKEN</span>). Never exposed to browsers.
-                        </p>
-                        <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider whitespace-nowrap ${tgBotConfigured ? 'bg-green-500/20 text-green-400' : 'bg-orange-500/20 text-orange-400'}`}>
-                          {tgBotConfigured ? 'Configured' : 'Not Set'}
-                        </span>
-                      </div>
-                    ) : (
-                      <input 
-                        type="password" 
-                        placeholder="e.g. 123456:ABC-DEF..."
-                        value={tgBotToken}
-                        onChange={(e) => setTgBotToken(e.target.value)}
-                        className="bg-black/40 border border-white/10 p-4 rounded-xl outline-none focus:border-accent-gold text-white font-bold"
-                      />
-                    )}
+                    <div className="bg-black/40 border border-white/10 p-4 rounded-xl flex items-center justify-between gap-3">
+                      <p className="text-xs text-text-secondary leading-relaxed">
+                        Stored securely in Cloudflare Worker secret (<span className="font-mono text-white">TG_BOT_TOKEN</span>). Never exposed to browsers.
+                      </p>
+                      <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider whitespace-nowrap ${tgBotConfigured ? 'bg-green-500/20 text-green-400' : 'bg-orange-500/20 text-orange-400'}`}>
+                        {tgBotConfigured ? 'Configured' : 'Not Set'}
+                      </span>
+                    </div>
                     <p className="text-[10px] text-text-secondary italic ml-1 tracking-tight leading-relaxed">
                       Token from <span className="text-accent-gold font-bold">@BotFather</span>. Bot MUST be an admin in your channel.
                     </p>
@@ -1177,7 +882,7 @@ export default function AdminPanel() {
               <h1 className="text-2xl font-black text-white uppercase tracking-tighter">Admin Login</h1>
               <p className="text-text-secondary text-sm">Protected Area - SatoCryp Management</p>
               <p className="text-[10px] font-black uppercase tracking-widest mt-2 text-accent-gold/80">
-                Backend: {IS_CLOUDFLARE_MODE ? 'Cloudflare D1' : 'Firebase'}
+                Backend: Cloudflare D1
               </p>
             </div>
           </div>
@@ -1287,7 +992,7 @@ export default function AdminPanel() {
                 <p className="text-[10px] text-text-secondary uppercase">Connected as</p>
                 <p className="text-xs font-bold truncate">{adminUser?.email || 'Administrator'}</p>
                 <p className="text-[9px] text-accent-gold/80 font-black uppercase tracking-widest mt-1">
-                  {IS_CLOUDFLARE_MODE ? 'Cloudflare D1' : 'Firebase'}
+                  Cloudflare D1
                 </p>
               </div>
               <button onClick={handleLogout} className="flex items-center justify-center gap-2 text-red-400 font-bold p-3 rounded-xl hover:bg-red-400/10 text-sm">

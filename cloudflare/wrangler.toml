@@ -3,8 +3,8 @@ main = "src/index.ts"
 compatibility_date = "2025-01-01"
 
 [vars]
-# Comma-separated allowed frontend origins (set your Cloudflare Pages / GitHub Pages URLs after deploy)
-ALLOWED_ORIGINS = "*"
+# Comma-separated allowed frontend origins
+ALLOWED_ORIGINS = "https://satocryp.xyz,https://www.satocryp.xyz,https://satocryp.mdmishadrahman500.workers.dev"
 # Keep "false" in production so only real Telegram-signed initData can log in
 ALLOW_DEV_GUEST = "false"
 # Max age of Telegram initData auth_date in seconds (86400 = 24 hours)

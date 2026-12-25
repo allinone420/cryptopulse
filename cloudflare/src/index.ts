@@ -138,7 +138,10 @@ function mapUserRow(row: DbUserRow) {
     airdropScore: Number(row.airdrop_score) || 0,
     claimedTokens: Number(row.claimed_tokens) || 0,
     stakedPositions: safeJsonParse<Record<string, any>>(row.staked_positions_json, {}),
-    dailyCipher: safeJsonParse(row.daily_cipher_json, { word: 'SATO', isCompleted: false, lastUpdated: Date.now() }),
+    dailyCipher: (() => {
+      const parsed = safeJsonParse(row.daily_cipher_json, { word: '', isCompleted: false, lastUpdated: Date.now() });
+      return { word: '', isCompleted: !!parsed.isCompleted, lastUpdated: Number(parsed.lastUpdated) || Date.now() };
+    })(),
     dailyCombo: safeJsonParse(row.daily_combo_json, { cards: [], claimed: false, lastUpdated: Date.now() }),
     boosts: safeJsonParse(row.boosts_json, { multiTap: 1, energyLimit: 1, rechargeSpeed: 1, refillsToday: 0, lastFullRefill: 0 })
   };
@@ -152,17 +155,19 @@ function mapSettingsRow(row: DbSettingsRow | null, hasBotToken: boolean, include
     adsEnabled: row ? !!row.ads_enabled : true,
     adTasks: row ? safeJsonParse<any[]>(row.ad_tasks_json, []) : [],
     tgChannelId: row?.tg_channel_id || '@SatoCryp',
-    dailyCipherWord: row?.daily_cipher_word || 'SATO',
     dailyCipherReward: row ? Number(row.daily_cipher_reward) : DAILY_CIPHER_REWARD,
-    dailyComboCards: row ? safeJsonParse<string[]>(row.daily_combo_cards_json, []) : [],
     dailyComboReward: row ? Number(row.daily_combo_reward) : DAILY_COMBO_REWARD,
     airdropMessage: row?.airdrop_message || 'Airdrop eligibility depends on total coins, passive profit, and referrals. Verify your wallet to be eligible.',
     airdropStatus: row?.airdrop_status || 'paused',
     tgBotConfigured: hasBotToken
   };
-  if (includeAdminMeta && row) {
-    base.updatedAt = row.updated_at;
-    base.updatedBy = row.updated_by;
+  if (includeAdminMeta) {
+    base.dailyCipherWord = row?.daily_cipher_word || 'SATO';
+    base.dailyComboCards = row ? safeJsonParse<string[]>(row.daily_combo_cards_json, []) : [];
+    if (row) {
+      base.updatedAt = row.updated_at;
+      base.updatedBy = row.updated_by;
+    }
   }
   return base;
 }
@@ -340,7 +345,7 @@ async function handleTelegramAuth(request: Request, env: Env, cors: Record<strin
     }
 
     const initialCoins = referredBy ? settings.refereeReward : 0;
-    const defaultCipher = JSON.stringify({ word: settings.dailyCipherWord || 'SATO', isCompleted: false, lastUpdated: now });
+    const defaultCipher = JSON.stringify({ word: '', isCompleted: false, lastUpdated: now });
     const defaultCombo = JSON.stringify({ cards: [], claimed: false, lastUpdated: now });
     const defaultBoosts = JSON.stringify({ multiTap: 1, energyLimit: 1, rechargeSpeed: 1, refillsToday: 0, lastFullRefill: 0 });
 
@@ -555,7 +560,7 @@ async function handleBuyCard(request: Request, env: Env, cors: Record<string, st
   }
 
   const settingsRow = await getSettingsRow(env);
-  const settings = mapSettingsRow(settingsRow, !!env.TG_BOT_TOKEN);
+  const comboCardTargets = settingsRow ? safeJsonParse<string[]>(settingsRow.daily_combo_cards_json, []) : [];
 
   const nextCards = { ...prev.mineCards, [cardId]: currentLevel + 1 };
   const nextRate = calculatePassiveRate(prev.level, nextCards);
@@ -565,7 +570,7 @@ async function handleBuyCard(request: Request, env: Env, cors: Record<string, st
   const isTodayCombo = isSameDay(prev.dailyCombo?.lastUpdated, now, tzOffset);
   let comboCards = isTodayCombo ? [...(prev.dailyCombo?.cards || [])] : [];
   const comboClaimed = isTodayCombo ? !!prev.dailyCombo?.claimed : false;
-  if (settings.dailyComboCards?.includes(cardId) && !comboCards.includes(cardId)) {
+  if (comboCardTargets.includes(cardId) && !comboCards.includes(cardId)) {
     comboCards.push(cardId);
   }
   const nextCombo = { cards: comboCards, claimed: comboClaimed, lastUpdated: now };
@@ -682,15 +687,14 @@ async function handleCipher(request: Request, env: Env, cors: Record<string, str
   }
 
   const settingsRow = await getSettingsRow(env);
-  const settings = mapSettingsRow(settingsRow, !!env.TG_BOT_TOKEN);
-  const expectedWord = String(settings.dailyCipherWord || 'SATO').trim().toUpperCase();
-  const submittedWord = String(body.word || expectedWord).trim().toUpperCase();
-  if (submittedWord !== expectedWord) {
+  const expectedWord = String(settingsRow?.daily_cipher_word || 'SATO').trim().toUpperCase();
+  const submittedWord = String(body.word || '').trim().toUpperCase();
+  if (!submittedWord || submittedWord !== expectedWord) {
     return jsonResponse({ error: 'Incorrect cipher word' }, 400, cors);
   }
 
-  const reward = Math.floor(settings.dailyCipherReward || DAILY_CIPHER_REWARD);
-  const nextCipher = { word: expectedWord, isCompleted: true, lastUpdated: now };
+  const reward = Math.floor(settingsRow ? Number(settingsRow.daily_cipher_reward) || DAILY_CIPHER_REWARD : DAILY_CIPHER_REWARD);
+  const nextCipher = { word: '', isCompleted: true, lastUpdated: now };
 
   await env.DB.prepare(
     'UPDATE users SET coins = coins + ?, total_coins = total_coins + ?, daily_cipher_json = ?, last_active = ?, last_sync = ? WHERE uid = ?'
@@ -953,10 +957,21 @@ async function requireAdmin(request: Request, env: Env): Promise<JwtPayload | nu
   return auth;
 }
 
+const adminLoginFailures = new Map<string, { count: number; resetAt: number }>();
+
 async function handleAdminLogin(request: Request, env: Env, cors: Record<string, string>): Promise<Response> {
   if (!env.ADMIN_EMAIL || !env.ADMIN_PASSWORD || !env.JWT_SECRET) {
     return jsonResponse({ error: 'Admin secrets (ADMIN_EMAIL, ADMIN_PASSWORD, JWT_SECRET) are not configured in Cloudflare.' }, 500, cors);
   }
+
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const now = Date.now();
+  const record = adminLoginFailures.get(ip);
+  if (record && record.resetAt > now && record.count >= 5) {
+    const waitMin = Math.max(1, Math.ceil((record.resetAt - now) / 60000));
+    return jsonResponse({ error: `Too many failed attempts. Try again in ${waitMin} min.` }, 429, cors);
+  }
+
   const body = await readJsonBody<{ email?: string; password?: string }>(request);
   const email = String(body.email || '').trim().toLowerCase();
   const password = String(body.password || '');
@@ -966,9 +981,13 @@ async function handleAdminLogin(request: Request, env: Env, cors: Record<string,
   const passwordOk = await timingSafePasswordMatch(password, env.ADMIN_PASSWORD);
 
   if (!emailOk || !passwordOk) {
+    const current = record && record.resetAt > now ? record : { count: 0, resetAt: now + 10 * 60 * 1000 };
+    current.count += 1;
+    adminLoginFailures.set(ip, current);
     return jsonResponse({ error: 'Invalid admin email or password.' }, 401, cors);
   }
 
+  adminLoginFailures.delete(ip);
   const token = await signJwt({ sub: expectedEmail, role: 'admin', email: expectedEmail }, env.JWT_SECRET, 24 * 3600);
   return jsonResponse({ token, admin: { email: expectedEmail, uid: expectedEmail } }, 200, cors);
 }

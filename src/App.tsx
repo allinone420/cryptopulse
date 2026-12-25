@@ -8,12 +8,10 @@ import confetti from 'canvas-confetti';
 import WebApp from '@twa-dev/sdk';
 import { hapticFeedback, hapticNotification } from './lib/telegram';
 import { TonConnectButton, useTonConnectUI, useTonWallet } from '@tonconnect/ui-react';
-import { collection, query, orderBy, limit, getDocs, doc, updateDoc, increment } from 'firebase/firestore';
-import { auth, db } from './lib/firebase';
 import { LeaderboardEntry, AdTask } from './types/game';
 import AdminPanel from './components/AdminPanel';
 import TokenLaunchHub from './components/TokenLaunchHub';
-import { IS_CLOUDFLARE_MODE, cfFetch, getTzOffsetMinutes } from './lib/cfApi';
+import { cfFetch, getTzOffsetMinutes } from './lib/cfApi';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('home');
@@ -235,7 +233,7 @@ export default function App() {
     }
   }, [user?.coins]);
 
-  // Fetch Leaderboard (cached for 3 minutes to conserve free-tier reads)
+  // Fetch Leaderboard (cached for 3 minutes)
   useEffect(() => {
     if (activeTab === 'leaders') {
       const now = Date.now();
@@ -245,34 +243,9 @@ export default function App() {
       const fetchLeaders = async () => {
         setLoadingLeaders(true);
         try {
-          if (IS_CLOUDFLARE_MODE) {
-            const res = await cfFetch<{ leaderboard: LeaderboardEntry[] }>('/api/leaderboard', { token: null });
-            lastLeadersFetchRef.current = Date.now();
-            setLeaderboard(res.leaderboard || []);
-            return;
-          }
-          const q = query(collection(db, 'users'), orderBy('coins', 'desc'), limit(55));
-          const snapshot = await getDocs(q);
-          const seenTg = new Set<number>();
-          const leaders: LeaderboardEntry[] = [];
-          for (const d of snapshot.docs) {
-            const data = d.data();
-            if (data.status === 'merged') continue;
-            const tgId = Number(data.telegramId || 0);
-            if (tgId > 0) {
-              if (seenTg.has(tgId)) continue;
-              seenTg.add(tgId);
-            }
-            leaders.push({
-              uid: d.id,
-              username: data.username || 'Anonymous',
-              coins: data.coins || 0,
-              level: data.level || 1
-            });
-            if (leaders.length >= 50) break;
-          }
+          const res = await cfFetch<{ leaderboard: LeaderboardEntry[] }>('/api/leaderboard', { token: null });
           lastLeadersFetchRef.current = Date.now();
-          setLeaderboard(leaders);
+          setLeaderboard(res.leaderboard || []);
         } catch (err) {
           console.error("Leaderboard fetch error:", err);
         } finally {
@@ -283,102 +256,29 @@ export default function App() {
     }
   }, [activeTab]);
 
-  const verifyTelegramJoin = async (taskId: string, reward: number) => {
+  const verifyTelegramJoin = async (taskId: string, _reward: number) => {
     if (!user || verifyingTask) return;
     if (user.completedTasks?.includes(taskId)) {
       alert("You have already received the reward for this task!");
       return;
     }
     setVerifyingTask(taskId);
-
-    if (IS_CLOUDFLARE_MODE) {
-      try {
-        const res = await cfFetch<{ reward: number; user: any }>('/api/action/task', {
-          method: 'POST',
-          body: { taskId }
-        });
-        if (res.user) setUser(res.user);
-        confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-        hapticNotification('success');
-        alert("Verification successful! Reward added.");
-      } catch (err: any) {
-        hapticNotification('error');
-        const channelDisplayName = settings?.tgChannelId || "@SatoCryp";
-        alert(err?.message || `Join failed or not verified. Please join ${channelDisplayName} channel first!`);
-      } finally {
-        setVerifyingTask(null);
-      }
-      return;
-    }
-    
-    let isMember = true; 
-
-    if (settings?.tgBotToken && settings?.tgChannelId) {
-      try {
-        const response = await fetch(`https://api.telegram.org/bot${settings.tgBotToken}/getChatMember?chat_id=${settings.tgChannelId}&user_id=${user.telegramId}`);
-        const data = await response.json();
-        
-        if (data.ok) {
-          const status = data.result.status;
-          isMember = ['member', 'administrator', 'creator'].includes(status);
-        } else {
-          console.error("Telegram API Error:", data.description);
-          isMember = false;
-        }
-      } catch (err) {
-        console.error("Verification failed:", err);
-        isMember = false;
-      }
-    } else {
-      isMember = true;
-    }
-
-    if (isMember) {
-      let alreadyDone = false;
-      let nextTasks: string[] = [];
-      setUser((prev) => {
-        if (!prev) return prev;
-        if (prev.completedTasks?.includes(taskId)) {
-          alreadyDone = true;
-          return prev;
-        }
-        nextTasks = [...(prev.completedTasks || []), taskId];
-        return {
-          ...prev,
-          coins: prev.coins + reward,
-          totalCoins: prev.totalCoins + reward,
-          completedTasks: nextTasks
-        };
+    try {
+      const res = await cfFetch<{ reward: number; user: any }>('/api/action/task', {
+        method: 'POST',
+        body: { taskId }
       });
-
-      if (alreadyDone) {
-        alert("You have already received the reward for this task!");
-        setVerifyingTask(null);
-        return;
-      }
-      
-      if (auth?.currentUser?.uid === user.uid) {
-        try {
-          await updateDoc(doc(db, 'users', user.uid), {
-            coins: increment(reward),
-            totalCoins: increment(reward),
-            completedTasks: nextTasks
-          });
-        } catch (e) {
-          console.error("Failed to update task completion:", e);
-        }
-      }
-
+      if (res.user) setUser(res.user);
       confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
       hapticNotification('success');
       alert("Verification successful! Reward added.");
-    } else {
+    } catch (err: any) {
       hapticNotification('error');
       const channelDisplayName = settings?.tgChannelId || "@SatoCryp";
-      alert(`Join failed or not verified. Please join ${channelDisplayName} channel first!`);
+      alert(err?.message || `Join failed or not verified. Please join ${channelDisplayName} channel first!`);
+    } finally {
+      setVerifyingTask(null);
     }
-    
-    setVerifyingTask(null);
   };
 
   const verifyInviteTask = async (taskId: string, reward: number, requiredCount: number) => {
@@ -388,73 +288,21 @@ export default function App() {
       return;
     }
     setVerifyingTask(taskId);
-
-    if (IS_CLOUDFLARE_MODE) {
-      try {
-        const res = await cfFetch<{ reward: number; user: any }>('/api/action/task', {
-          method: 'POST',
-          body: { taskId }
-        });
-        if (res.user) setUser(res.user);
-        confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-        hapticNotification('success');
-        alert(`Milestone reached! ${(res.reward || reward).toLocaleString()} coins added.`);
-      } catch (err: any) {
-        hapticNotification('error');
-        alert(err?.message || `You need ${requiredCount} friends.`);
-      } finally {
-        setVerifyingTask(null);
-      }
-      return;
-    }
-
-    const currentInvites = user.referralCount || 0;
-
-    if (currentInvites >= requiredCount) {
-      let alreadyDone = false;
-      let nextTasks: string[] = [];
-      setUser((prev) => {
-        if (!prev) return prev;
-        if (prev.completedTasks?.includes(taskId)) {
-          alreadyDone = true;
-          return prev;
-        }
-        nextTasks = [...(prev.completedTasks || []), taskId];
-        return {
-          ...prev,
-          coins: prev.coins + reward,
-          totalCoins: prev.totalCoins + reward,
-          completedTasks: nextTasks
-        };
+    try {
+      const res = await cfFetch<{ reward: number; user: any }>('/api/action/task', {
+        method: 'POST',
+        body: { taskId }
       });
-
-      if (alreadyDone) {
-        alert("You have already received the reward for this task!");
-        setVerifyingTask(null);
-        return;
-      }
-      
-      if (auth?.currentUser?.uid === user.uid) {
-        try {
-          await updateDoc(doc(db, 'users', user.uid), {
-            coins: increment(reward),
-            totalCoins: increment(reward),
-            completedTasks: nextTasks
-          });
-        } catch (e) {
-          console.error("Failed to update task completion:", e);
-        }
-      }
-
+      if (res.user) setUser(res.user);
       confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
       hapticNotification('success');
-      alert(`Milestone reached! ${reward.toLocaleString()} coins added.`);
-    } else {
+      alert(`Milestone reached! ${(res.reward || reward).toLocaleString()} coins added.`);
+    } catch (err: any) {
       hapticNotification('error');
-      alert(`You need ${requiredCount} friends. Currently: ${currentInvites}`);
+      alert(err?.message || `You need ${requiredCount} friends.`);
+    } finally {
+      setVerifyingTask(null);
     }
-    
-    setVerifyingTask(null);
   };
 
   const nextLevel = LEVELS.find(l => l.level === (user?.level || 1) + 1);
@@ -571,75 +419,25 @@ export default function App() {
 
     // Trigger reward logic cleanly using functional state update so background passive income isn't clobbered
     const grantAdReward = async () => {
-      if (IS_CLOUDFLARE_MODE) {
-        try {
-          const res = await cfFetch<{ reward: number; user: any }>('/api/action/ad', {
-            method: 'POST',
-            body: { adId: task.id, tzOffsetMinutes: getTzOffsetMinutes() }
-          });
-          if (res.user) setUser(res.user);
-          confetti({
-            particleCount: 100,
-            spread: 50,
-            origin: { y: 0.7 },
-            colors: ['#f3ba2f', '#ffffff']
-          });
-          hapticNotification('success');
-        } catch (err: any) {
-          console.error("Failed to save ad reward:", err);
-          if (err?.message) {
-            setAdAlertMessage({ title: "Ad Reward Notice", desc: err.message });
-          }
-        }
-        return;
-      }
-
-      const now = Date.now();
-      let nextCompletions: Record<string, number> = {};
-      let alreadyClaimed = false;
-
-      setUser((prev) => {
-        if (!prev) return prev;
-        if (prev.adCompletions?.[task.id] && isSameDayTs(prev.adCompletions[task.id])) {
-          alreadyClaimed = true;
-          return prev;
-        }
-        nextCompletions = {
-          ...(prev.adCompletions || {}),
-          [task.id]: now
-        };
-        return {
-          ...prev,
-          coins: prev.coins + task.reward,
-          totalCoins: prev.totalCoins + task.reward,
-          lastAdView: now,
-          adCompletions: nextCompletions
-        };
-      });
-
-      if (alreadyClaimed) return;
-
-      if (auth?.currentUser?.uid === user.uid) {
-        try {
-          const userRef = doc(db, 'users', user.uid);
-          await updateDoc(userRef, {
-            coins: increment(task.reward),
-            totalCoins: increment(task.reward),
-            lastAdView: now,
-            adCompletions: nextCompletions
-          });
-        } catch (err) {
-          console.error("Failed to save ad reward:", err);
+      try {
+        const res = await cfFetch<{ reward: number; user: any }>('/api/action/ad', {
+          method: 'POST',
+          body: { adId: task.id, tzOffsetMinutes: getTzOffsetMinutes() }
+        });
+        if (res.user) setUser(res.user);
+        confetti({
+          particleCount: 100,
+          spread: 50,
+          origin: { y: 0.7 },
+          colors: ['#f3ba2f', '#ffffff']
+        });
+        hapticNotification('success');
+      } catch (err: any) {
+        console.error("Failed to save ad reward:", err);
+        if (err?.message) {
+          setAdAlertMessage({ title: "Ad Reward Notice", desc: err.message });
         }
       }
-      
-      confetti({
-        particleCount: 100,
-        spread: 50,
-        origin: { y: 0.7 },
-        colors: ['#f3ba2f', '#ffffff']
-      });
-      hapticNotification('success');
     };
 
     if (typeof (window as any).show_10932949 === 'function') {
@@ -1976,20 +1774,19 @@ export default function App() {
                   </div>
 
                   <button 
-                    onClick={() => {
-                      const correctWord = settings?.dailyCipherWord || user?.dailyCipher?.word || 'SATO';
-                      if (cipherInput.toUpperCase() === correctWord.toUpperCase()) {
+                    onClick={async () => {
+                      const res = await claimCipher(cipherInput);
+                      if (res.ok) {
                         setCipherStatus('success');
-                        claimCipher();
-                        confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 }, colors: ['#00a3ff', '#ffffff'] });
                         setTimeout(() => {
-                           setShowCipher(false);
-                           setCipherInput('');
-                        }, 2000);
+                          setShowCipher(false);
+                          setCipherInput('');
+                          setCipherStatus('idle');
+                        }, 1800);
                       } else {
                         setCipherStatus('error');
                         hapticNotification('error');
-                        setTimeout(() => setCipherStatus('idle'), 1000);
+                        setTimeout(() => setCipherStatus('idle'), 1200);
                       }
                     }}
                     className={`w-full py-4 rounded-2xl font-black uppercase text-sm tracking-widest transition-all ${
