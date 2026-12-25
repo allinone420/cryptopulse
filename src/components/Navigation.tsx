@@ -19,7 +19,7 @@ export const Navigation = ({ active, setActive }: TabProps) => {
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-card-bg border-t border-white/5 px-2 pb-8 pt-4 flex justify-between items-center z-50 overflow-x-auto">
+    <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-card-bg/95 backdrop-blur-md border-t border-white/5 px-2 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex justify-around items-center z-50">
       {tabs.map((tab) => (
         <button
           key={tab.id}
@@ -42,18 +42,18 @@ export const Header = ({ user }: { user: any; syncing: boolean; setUser: React.D
   const currentLevelInfo = LEVELS.find(l => l.level === (user?.level || 1)) || LEVELS[0];
   
   return (
-    <header className="px-5 pt-5 pb-3 flex justify-between items-center bg-bg-main sticky top-0 z-40 transition-all">
-      <div className="flex items-center gap-2.5">
-        <div className="w-9 h-9 rounded-[10px] bg-accent-blue flex items-center justify-center font-bold text-white text-sm">
+    <header className="fixed top-0 left-0 right-0 max-w-md mx-auto h-[calc(64px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-5 flex justify-between items-center bg-bg-main/95 backdrop-blur-md border-b border-white/5 z-50">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div className="w-9 h-9 rounded-[10px] bg-accent-blue flex items-center justify-center font-bold text-white text-sm shrink-0">
           {user?.username?.[0]?.toUpperCase() || 'P'}
         </div>
-        <div>
-          <strong className="text-sm block leading-tight">{user?.username || '@player'}</strong>
-          <span className="text-xs text-text-secondary block">{currentLevelInfo.name} — Lvl {user?.level || 1}</span>
+        <div className="min-w-0">
+          <strong className="text-sm block leading-tight truncate">{user?.username || '@player'}</strong>
+          <span className="text-xs text-text-secondary block truncate">{currentLevelInfo.name} — Lvl {user?.level || 1}</span>
         </div>
       </div>
       
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 shrink-0">
         <TonConnectButton />
       </div>
     </header>

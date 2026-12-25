@@ -1240,9 +1240,9 @@ export default function AdminPanel() {
   };
 
   return (
-    <div className="h-[100dvh] w-full bg-[#0b0e13] text-white font-sans flex overflow-hidden">
-      {/* Desktop Persistent Sidebar */}
-      <aside className="hidden md:flex w-60 lg:w-64 shrink-0 flex-col bg-[#12161f] border-r border-white/[0.07]">
+    <div className="min-h-[100dvh] w-full bg-[#0b0e13] text-white font-sans">
+      {/* Desktop Fixed Persistent Sidebar */}
+      <aside className="hidden md:flex fixed inset-y-0 left-0 w-60 lg:w-64 flex-col bg-[#12161f] border-r border-white/[0.07] z-40">
         <div className="h-14 px-5 flex items-center gap-2.5 border-b border-white/[0.07] shrink-0">
           <div className="w-8 h-8 rounded-lg bg-accent-gold text-black flex items-center justify-center font-black text-sm">
             S
@@ -1298,10 +1298,8 @@ export default function AdminPanel() {
         </div>
       </aside>
 
-      {/* Main Shell: Fixed Header + Scrollable Content + Mobile Bottom Nav */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {/* Permanently Fixed Top Header */}
-        <header className="h-14 shrink-0 px-4 sm:px-6 bg-[#12161f]/95 backdrop-blur-md border-b border-white/[0.07] flex items-center justify-between gap-3 z-30">
+      {/* Permanently Fixed Top Header */}
+      <header className="fixed top-0 left-0 right-0 md:left-60 lg:left-64 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 sm:px-6 bg-[#12161f]/95 backdrop-blur-md border-b border-white/[0.07] flex items-center justify-between gap-3 z-40">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="md:hidden w-7 h-7 rounded-lg bg-accent-gold text-black flex items-center justify-center font-black text-xs shrink-0">
               S
@@ -1345,9 +1343,9 @@ export default function AdminPanel() {
           </div>
         </header>
 
-        {/* Scrollable Content Area */}
-        <main className="flex-1 overflow-y-auto custom-scrollbar">
-          <div className="w-full max-w-7xl mx-auto px-4 py-4 sm:px-6 sm:py-6 pb-8">
+      {/* Scrollable Content Area */}
+      <main className="w-full min-h-[100dvh] pt-[calc(3.5rem+env(safe-area-inset-top))] pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-8 md:pl-60 lg:pl-64">
+        <div className="w-full max-w-7xl mx-auto px-4 py-4 sm:px-6 sm:py-6">
             {error && (
               <div className="mb-4 p-3.5 bg-red-500/10 border border-red-500/25 text-red-400 rounded-xl flex items-center justify-between gap-3">
                 <p className="text-xs font-medium truncate">{error}</p>
@@ -1364,8 +1362,8 @@ export default function AdminPanel() {
           </div>
         </main>
 
-        {/* Mobile Bottom Navigation Bar */}
-        <nav className="md:hidden shrink-0 bg-[#12161f]/95 backdrop-blur-md border-t border-white/[0.07] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1 z-30">
+      {/* Permanently Fixed Mobile Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-[#12161f]/95 backdrop-blur-md border-t border-white/[0.07] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1 z-40">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -1388,8 +1386,7 @@ export default function AdminPanel() {
               </button>
             );
           })}
-        </nav>
-      </div>
+      </nav>
 
       {/* Inline Toast */}
       <AnimatePresence>
@@ -1398,7 +1395,7 @@ export default function AdminPanel() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 16 }}
-            className={`fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-xl text-xs font-semibold shadow-2xl border whitespace-nowrap max-w-[90vw] truncate ${
+            className={`fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-xl text-xs font-semibold shadow-2xl border whitespace-nowrap max-w-[90vw] truncate ${
               toast.type === 'error'
                 ? 'bg-red-950/95 border-red-500/40 text-red-200'
                 : 'bg-[#1b2230]/95 border-emerald-500/40 text-emerald-300'

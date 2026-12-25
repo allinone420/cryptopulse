@@ -866,14 +866,14 @@ export default function App() {
   );
 
   const renderLeaders = () => (
-    <div className="p-5 flex flex-col gap-4 h-full overflow-hidden pb-24">
+    <div className="p-5 flex flex-col gap-4 pb-6">
       <h2 className="text-2xl font-bold text-white tracking-tight italic uppercase">Global Elite</h2>
-      <div className="bg-card-bg rounded-2xl border border-white/5 overflow-hidden shadow-xl flex flex-col flex-1 mb-2">
-        <div className="p-4 bg-white/5 flex justify-between items-center text-[10px] uppercase font-bold text-text-secondary tracking-widest sticky top-0 z-10">
+      <div className="bg-card-bg rounded-2xl border border-white/5 overflow-hidden shadow-xl flex flex-col mb-2">
+        <div className="p-4 bg-white/5 flex justify-between items-center text-[10px] uppercase font-bold text-text-secondary tracking-widest">
           <span>Rank / Player</span>
           <span>Coins</span>
         </div>
-        <div className="overflow-y-auto flex-1 no-scrollbar">
+        <div className="flex-1">
           {loadingLeaders ? (
             <div className="p-10 flex justify-center">
                <div className="w-6 h-6 border-2 border-accent-gold border-t-transparent rounded-full animate-spin" />
@@ -902,7 +902,7 @@ export default function App() {
           )}
         </div>
         {/* Your position footer */}
-        <div className="p-4 bg-accent-gold/20 border-t border-accent-gold/40 flex items-center justify-between sticky bottom-0 z-10">
+        <div className="p-4 bg-accent-gold/20 border-t border-accent-gold/40 flex items-center justify-between">
            <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-accent-gold text-black flex items-center justify-center font-black text-[10px]">YOU</div>
               <p className="text-sm font-black text-white italic">{user?.username}</p>
@@ -932,8 +932,8 @@ export default function App() {
     const totalProfitPerHour = Math.floor((user?.passiveIncomeRate || 0) * 3600);
 
     return (
-      <div className="flex flex-col h-full bg-black">
-        <div className="px-5 pt-4 pb-2 flex flex-col gap-4 sticky top-0 bg-black z-20">
+      <div className="flex flex-col bg-black min-h-full">
+        <div className="px-5 pt-4 pb-2 flex flex-col gap-4 sticky top-[calc(64px+env(safe-area-inset-top))] bg-black/95 backdrop-blur-md z-30">
           {/* Stats Header */}
           <div className="grid grid-cols-2 gap-3">
             <div className="bg-[#1a1a1a] rounded-2xl border border-white/5 p-3 flex flex-col items-center text-center shadow-md">
@@ -971,7 +971,7 @@ export default function App() {
         </div>
 
         {/* Cards Grid - Scrollable area */}
-        <div className="flex-1 overflow-y-auto px-5 pb-32 no-scrollbar">
+        <div className="flex-1 px-5 pb-6">
           <div className="grid grid-cols-2 gap-3 mt-3">
             {MINE_CARDS.filter(c => c.category === mineCategory).map(card => {
               const level = user?.mineCards?.[card.id] || 0;
@@ -1132,27 +1132,27 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-bg-main text-text-primary font-sans selection:bg-accent-gold/30">
-      <div className="w-full min-h-screen max-w-md mx-auto bg-bg-main relative flex flex-col overflow-hidden">
+    <div className="min-h-[100dvh] bg-bg-main text-text-primary font-sans selection:bg-accent-gold/30">
+      <div className="w-full min-h-[100dvh] max-w-md mx-auto bg-bg-main relative flex flex-col">
         <Header user={user} syncing={syncing} setUser={setUser} />
         
-        <main className="flex-1 min-h-0 relative flex flex-col">
-          <div className="h-full overflow-hidden relative flex flex-col flex-1" style={{ display: activeTab === 'home' ? 'flex' : 'none' }}>
-            <div className="h-full overflow-y-auto pb-24 no-scrollbar flex-1">{renderHome()}</div>
+        <main className="flex-1 min-h-0 flex flex-col pt-[calc(64px+env(safe-area-inset-top))] pb-[calc(82px+env(safe-area-inset-bottom))]">
+          <div className="flex-col flex-1" style={{ display: activeTab === 'home' ? 'flex' : 'none' }}>
+            <div className="pb-4 flex-1">{renderHome()}</div>
           </div>
-          <div className="h-full overflow-hidden relative flex flex-col flex-1" style={{ display: activeTab === 'mine' ? 'flex' : 'none' }}>
+          <div className="flex-col flex-1" style={{ display: activeTab === 'mine' ? 'flex' : 'none' }}>
             {renderMine()}
           </div>
-          <div className="h-full overflow-hidden relative flex flex-col flex-1" style={{ display: activeTab === 'tasks' ? 'flex' : 'none' }}>
-            <div className="h-full overflow-y-auto pb-24 no-scrollbar flex-1">{renderTasks()}</div>
+          <div className="flex-col flex-1" style={{ display: activeTab === 'tasks' ? 'flex' : 'none' }}>
+            <div className="pb-4 flex-1">{renderTasks()}</div>
           </div>
-          <div className="h-full overflow-hidden relative flex flex-col flex-1" style={{ display: activeTab === 'friends' ? 'flex' : 'none' }}>
-            <div className="h-full overflow-y-auto pb-24 no-scrollbar flex-1">{renderFriends()}</div>
+          <div className="flex-col flex-1" style={{ display: activeTab === 'friends' ? 'flex' : 'none' }}>
+            <div className="pb-4 flex-1">{renderFriends()}</div>
           </div>
-          <div className="h-full overflow-hidden relative flex flex-col flex-1" style={{ display: activeTab === 'airdrop' ? 'flex' : 'none' }}>
-            <div className="h-full overflow-y-auto pb-24 no-scrollbar flex-1">{renderAirdrop()}</div>
+          <div className="flex-col flex-1" style={{ display: activeTab === 'airdrop' ? 'flex' : 'none' }}>
+            <div className="pb-4 flex-1">{renderAirdrop()}</div>
           </div>
-          <div className="h-full overflow-hidden relative flex flex-col flex-1" style={{ display: activeTab === 'leaders' ? 'flex' : 'none' }}>
+          <div className="flex-col flex-1" style={{ display: activeTab === 'leaders' ? 'flex' : 'none' }}>
             {renderLeaders()}
           </div>
         </main>
