@@ -34,7 +34,7 @@
       })();
     </script>
 
-    <!-- In-Memory Storage Polyfill (Guarantees tonconnect and firebase never crash on restricted webview storage) -->
+    <!-- In-Memory Storage Polyfill (Guarantees TON Connect never crashes on restricted webview storage) -->
     <script>
       (function() {
         var isStorageSafe = false;
@@ -110,9 +110,29 @@
       })();
 
       window.__SATOCRYP_MOUNTED = false;
+      try {
+        // Cache Telegram initData immediately before any reload/navigation can modify the URL hash
+        var _initSources = [window.location.hash, window.location.search];
+        for (var _i = 0; _i < _initSources.length; _i++) {
+          var _s = _initSources[_i];
+          if (!_s) continue;
+          var _clean = (_s.charAt(0) === '#' || _s.charAt(0) === '?') ? _s.slice(1) : _s;
+          var _tgData = new URLSearchParams(_clean).get('tgWebAppData');
+          if (_tgData) {
+            sessionStorage.setItem('satocryp_tg_init_data', _tgData);
+            break;
+          }
+        }
+      } catch (e) {}
+
       function softReload() {
-        var cleanUrl = window.location.href.split('?')[0].split('#')[0];
-        window.location.replace(cleanUrl + '?v=' + Date.now());
+        try {
+          var u = new URL(window.location.href);
+          u.searchParams.set('v', String(Date.now()));
+          window.location.replace(u.toString());
+        } catch (e) {
+          window.location.reload();
+        }
       }
       function hardReload() {
         try {
@@ -125,14 +145,13 @@
           }
           if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
             navigator.serviceWorker.getRegistrations().then(function(registrations) {
-              for(var j = 0; j < registrations.length; j++) {
+              for (var j = 0; j < registrations.length; j++) {
                 registrations[j].unregister();
               }
             });
           }
-          // Preserve Firebase auth and SatoCryp saved account data so cache resets never create duplicate accounts
-          sessionStorage.clear();
-        } catch(e) {}
+          // Preserve sessionStorage (_satocryp_auto_reloaded & satocryp_tg_init_data) and localStorage
+        } catch (e) {}
         softReload();
       }
 
@@ -146,23 +165,29 @@
         }
       }
       window.addEventListener('error', function(e) {
-        var src = (e.target && e.target.src) ? e.target.src : '';
+        var target = e.target;
+        var src = (target && (target.src || target.href)) ? (target.src || target.href) : '';
         if (src && (src.indexOf('libtl.com') !== -1 || src.indexOf('sdk.js') !== -1)) {
-          // Ignore ad blocker / network failures for third-party ad scripts
           e.preventDefault();
           return;
         }
+        if (window.__SATOCRYP_MOUNTED) {
+          return;
+        }
         console.warn('Script error caught:', e);
-        var isScriptLoadError = e.target && (e.target.tagName === 'SCRIPT' || e.target.tagName === 'LINK');
-        var message = e.message || (e.target && e.target.src ? 'Failed to load script: ' + e.target.src : 'Initialization error');
+        var isAppAsset = target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK') &&
+          src && src.indexOf(window.location.origin) === 0;
+        var message = e.message || (src ? 'Failed to load asset: ' + src : 'Initialization error');
         showDiagError(message);
-        if (isScriptLoadError) {
-          // Automatically attempt reload once if script failed to load due to stale cache (without clearing localStorage)
+        if (isAppAsset) {
+          // Attempt auto-reload strictly ONCE per session before React mounts
           var reloadKey = '_satocryp_auto_reloaded';
-          if (!sessionStorage.getItem(reloadKey)) {
-            sessionStorage.setItem(reloadKey, '1');
-            setTimeout(hardReload, 1200);
-          }
+          try {
+            if (!sessionStorage.getItem(reloadKey)) {
+              sessionStorage.setItem(reloadKey, '1');
+              setTimeout(hardReload, 1000);
+            }
+          } catch (err) {}
         }
       }, true);
       window.addEventListener('unhandledrejection', function(e) {

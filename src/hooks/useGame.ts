@@ -17,6 +17,7 @@ import confetti from 'canvas-confetti';
 import { useTonAddress, useTonWallet } from '@tonconnect/ui-react';
 import {
   cfFetch,
+  getCfUserToken,
   getOrCreateGuestId,
   getTzOffsetMinutes,
   setCfUserToken
@@ -161,6 +162,14 @@ const getTelegramContext = () => {
           break;
         }
       }
+      if (!initData) {
+        initData = sessionStorage.getItem('satocryp_tg_init_data') || '';
+      }
+    } catch {}
+  }
+  if (initData && typeof window !== 'undefined') {
+    try {
+      sessionStorage.setItem('satocryp_tg_init_data', initData);
     } catch {}
   }
   return { tgUser, tgId, startParam, initData };
@@ -357,25 +366,50 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
       try {
         const { initData, startParam } = await waitForInitData();
         if (cancelled) return;
-        const res = await cfFetch<{ token: string; user: UserData; settings: any }>('/api/auth/telegram', {
-          method: 'POST',
-          token: null,
-          body: {
-            initData,
-            startParam,
-            tzOffsetMinutes: getTzOffsetMinutes(),
-            guestId: getOrCreateGuestId()
+
+        let nextToken: string | null = null;
+        let serverUser: UserData | null = null;
+        let serverSettings: any = null;
+
+        if (initData) {
+          const res = await cfFetch<{ token: string; user: UserData; settings: any }>('/api/auth/telegram', {
+            method: 'POST',
+            token: null,
+            body: {
+              initData,
+              startParam,
+              tzOffsetMinutes: getTzOffsetMinutes(),
+              guestId: getOrCreateGuestId()
+            }
+          });
+          nextToken = res.token;
+          serverUser = res.user;
+          serverSettings = res.settings;
+        } else {
+          // Reload fallback: keep signed-in users logged in using their verified 7-day JWT
+          const existingToken = getCfUserToken();
+          if (existingToken) {
+            const me = await cfFetch<{ user: UserData; settings: any }>('/api/me', {
+              method: 'GET',
+              token: existingToken
+            });
+            nextToken = existingToken;
+            serverUser = me.user;
+            serverSettings = me.settings;
+          } else {
+            throw new Error('Valid Telegram initData is required to sign in.');
           }
-        });
-        if (cancelled) return;
-        setCfUserToken(res.token);
-        if (res.settings) setSettings(res.settings);
-        const sanitized = applyOfflineAndSanitize(res.user, Date.now());
+        }
+
+        if (cancelled || !serverUser) return;
+        if (nextToken) setCfUserToken(nextToken);
+        if (serverSettings) setSettings(serverSettings);
+        const sanitized = applyOfflineAndSanitize(serverUser, Date.now());
         loadedAuthoritativeServerDocRef.current = true;
         hasSyncedFromServerRef.current = true;
         setIsAuthenticated(true);
         setAuthError(null);
-        lastSyncedCoinsRef.current = Number.isFinite(res.user?.coins) ? res.user.coins : 0;
+        lastSyncedCoinsRef.current = Number.isFinite(serverUser?.coins) ? serverUser.coins : 0;
         setUser(sanitized);
       } catch (err: any) {
         console.warn('Cloudflare auth notice:', err);
