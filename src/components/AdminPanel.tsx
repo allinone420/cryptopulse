@@ -610,36 +610,41 @@ export default function AdminPanel() {
   );
 
   const renderUsers = () => (
-    <div className="flex flex-col gap-4">
-      {/* Search Bar */}
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-secondary" size={16} />
-          <input
-            type="text"
-            placeholder="Search username or ID..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && performSearch()}
-            className="w-full bg-[#161b25] border border-white/10 pl-10 pr-9 py-2.5 rounded-xl text-sm text-white outline-none focus:border-accent-gold transition-colors"
-          />
-          {searchTerm && (
-            <button
-              onClick={() => { setSearchTerm(''); fetchStats(); }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-text-secondary hover:text-white"
-              aria-label="Clear search"
-            >
-              <X size={14} />
-            </button>
-          )}
+    <div className="flex flex-col gap-3">
+      {/* Fixed Search Bar below Top Header */}
+      <div className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] left-0 right-0 md:left-60 lg:left-64 z-30 bg-[#0b0e13]/95 backdrop-blur-md border-b border-white/[0.06]">
+        <div className="w-full max-w-7xl mx-auto px-4 py-3 sm:px-6 flex gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-secondary" size={16} />
+            <input
+              type="text"
+              placeholder="Search username or ID..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && performSearch()}
+              className="w-full bg-[#161b25] border border-white/10 pl-10 pr-9 py-2.5 rounded-xl text-sm text-white outline-none focus:border-accent-gold transition-colors"
+            />
+            {searchTerm && (
+              <button
+                onClick={() => { setSearchTerm(''); fetchStats(); }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-text-secondary hover:text-white"
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <button
+            onClick={performSearch}
+            className="bg-accent-gold text-black px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm hover:brightness-105 active:scale-95 transition-all shrink-0"
+          >
+            Search
+          </button>
         </div>
-        <button
-          onClick={performSearch}
-          className="bg-accent-gold text-black px-4 sm:px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm hover:brightness-105 active:scale-95 transition-all shrink-0"
-        >
-          Search
-        </button>
       </div>
+
+      {/* Spacer for fixed search bar */}
+      <div className="h-[54px] sm:h-[46px] shrink-0" aria-hidden="true" />
 
       <p className="text-[11px] text-text-secondary px-0.5">
         Showing {filteredUsers.length} user{filteredUsers.length === 1 ? '' : 's'}
