@@ -28,8 +28,8 @@ export const DAILY_CIPHER_REWARD = 1000000; // 1M for cipher
 export const DAILY_COMBO_REWARD = 5000000; // 5M for combo
 
 export const AIRDROP_CONFIG = {
-  MIN_TRANSACTION_AMOUNT: 0.1, // Exactly 0.1 TON
-  ADMIN_TON_ADDRESS: "UQDKyZLK_cRo4Gcy5sOxSoCiW_-jQEwGYTYhGeflGPjw10gH", // Admin's TON address
+  MIN_TRANSACTION_AMOUNT: 0.1, // Exactly 0.1 GRAM
+  ADMIN_TON_ADDRESS: "UQCOm226BaYcBEJY4Lm4fw5Vk4LT7G_aChSi5xs8G3bKb47J", // Admin's dedicated SatoCryp Fee TON/GRAM wallet
   WEIGHTS: {
     COINS: 0.001,       // Reduced weight for raw coins
     PROFIT_PER_HOUR: 0.2, // Balanced weight for PPH
@@ -65,7 +65,7 @@ export const TOKEN_CONFIG = {
       title: 'Phase 2: Sybil Audit & TON Verification', 
       status: 'active', 
       period: 'Current Phase', 
-      items: ['TON Connect 2.0 Web3 Integration', '0.1 TON On-Chain Identity Verification', 'Bot & Multi-Account Sybil Filter Engine', 'Live Token Allocation Estimator'] 
+      items: ['TON Connect 2.0 Web3 Integration', '0.1 GRAM On-Chain Identity Verification', 'Bot & Multi-Account Sybil Filter Engine', 'Live Token Allocation Estimator'] 
     },
     { 
       phase: 3, 

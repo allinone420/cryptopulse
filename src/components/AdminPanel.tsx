@@ -73,6 +73,7 @@ export default function AdminPanel() {
   );
   const [airdropStatus, setAirdropStatus] = useState<'paused' | 'active' | 'completed'>('paused');
   const [calculatingScores, setCalculatingScores] = useState(false);
+  const [settingWebhook, setSettingWebhook] = useState(false);
   const [tgBotConfigured, setTgBotConfigured] = useState(false);
 
   const [newAdTitle, setNewAdTitle] = useState('');
@@ -175,6 +176,22 @@ export default function AdminPanel() {
       showToast(err?.message || 'Failed to calculate scores', 'error');
     } finally {
       setCalculatingScores(false);
+    }
+  };
+
+  const activateBotWebhook = async () => {
+    setSettingWebhook(true);
+    try {
+      const res = await cfFetch<{ ok: boolean; webhookUrl: string }>('/api/admin/telegram/set-webhook', {
+        method: 'POST',
+        admin: true
+      });
+      showToast(`Bot /start webhook active!`);
+      console.info('Telegram webhook registered:', res.webhookUrl);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to activate bot webhook.', 'error');
+    } finally {
+      setSettingWebhook(false);
     }
   };
 
@@ -1008,6 +1025,16 @@ export default function AdminPanel() {
               {tgBotConfigured ? 'Active' : 'Missing'}
             </span>
           </div>
+
+          <button
+            type="button"
+            onClick={activateBotWebhook}
+            disabled={settingWebhook || !tgBotConfigured}
+            className="w-full py-2.5 px-3.5 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 hover:bg-sky-500/20 text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-40"
+          >
+            {settingWebhook ? <RefreshCw size={14} className="animate-spin" /> : <Zap size={14} />}
+            <span>{settingWebhook ? 'Activating Webhook...' : 'Activate Bot /start Welcome Webhook'}</span>
+          </button>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Channel @Username">

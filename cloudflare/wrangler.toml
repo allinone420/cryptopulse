@@ -9,6 +9,13 @@ ALLOWED_ORIGINS = "https://satocryp.xyz,https://www.satocryp.xyz,https://satocry
 ALLOW_DEV_GUEST = "false"
 # Max age of Telegram initData auth_date in seconds (86400 = 24 hours)
 INIT_DATA_MAX_AGE_SEC = "86400"
+# Dedicated self-custody wallet receiving 0.1 GRAM verification fees
+ADMIN_TON_ADDRESS = "UQCOm226BaYcBEJY4Lm4fw5Vk4LT7G_aChSi5xs8G3bKb47J"
+# 0.1 GRAM in nanotons (1 GRAM = 1,000,000,000 nanotons)
+VERIFICATION_FEE_NANOTON = "100000000"
+# Public frontend URL & bot username for /start welcome message buttons
+APP_URL = "https://satocryp.xyz"
+BOT_USERNAME = "SatoCryp_bot"
 
 [[d1_databases]]
 binding = "DB"
@@ -20,3 +27,4 @@ database_id = "38a63b1b-20d9-4dde-a9f4-e848f607bb33"
 #   npx wrangler secret put JWT_SECRET
 #   npx wrangler secret put ADMIN_EMAIL
 #   npx wrangler secret put ADMIN_PASSWORD
+#   npx wrangler secret put TG_WEBHOOK_SECRET   (optional, recommended for webhook security)

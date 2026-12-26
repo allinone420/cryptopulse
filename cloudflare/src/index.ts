@@ -38,7 +38,18 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   ALLOW_DEV_GUEST?: string;
   INIT_DATA_MAX_AGE_SEC?: string;
+  ADMIN_TON_ADDRESS?: string;
+  VERIFICATION_FEE_NANOTON?: string;
+  APP_URL?: string;
+  BOT_USERNAME?: string;
+  TG_WEBHOOK_SECRET?: string;
 }
+
+const DEFAULT_ADMIN_TON_ADDRESS = 'UQCOm226BaYcBEJY4Lm4fw5Vk4LT7G_aChSi5xs8G3bKb47J';
+const DEFAULT_VERIFICATION_FEE_NANOTON = 100000000n; // 0.1 GRAM
+const DEFAULT_APP_URL = 'https://satocryp.xyz';
+const DEFAULT_BOT_USERNAME = 'SatoCryp_bot';
+const PAYMENT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 interface DbUserRow {
   uid: string;
@@ -824,30 +835,345 @@ async function handleAdReward(request: Request, env: Env, cors: Record<string, s
   return jsonResponse({ reward, user: updatedRow ? mapUserRow(updatedRow) : prev }, 200, cors);
 }
 
+function normalizeTonAddress(rawAddr: string | null | undefined): string {
+  const input = String(rawAddr || '').trim();
+  if (!input) return '';
+
+  // Already raw format: "workchain:64-hex"
+  const rawMatch = input.match(/^(-?\d+):([0-9a-fA-F]{64})$/);
+  if (rawMatch) {
+    return `${parseInt(rawMatch[1], 10)}:${rawMatch[2].toLowerCase()}`;
+  }
+
+  // Friendly base64 / base64url TEP-2 address (48 chars -> 36 bytes)
+  try {
+    const b64 = input.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const bin = atob(padded);
+    if (bin.length !== 36) return input.toLowerCase();
+    const bytes = new Uint8Array(36);
+    for (let i = 0; i < 36; i++) bytes[i] = bin.charCodeAt(i);
+    // Workchain is signed int8 at byte index 1
+    const wc = bytes[1] > 127 ? bytes[1] - 256 : bytes[1];
+    let hex = '';
+    for (let i = 2; i < 34; i++) {
+      hex += bytes[i].toString(16).padStart(2, '0');
+    }
+    return `${wc}:${hex}`;
+  } catch {
+    return input.toLowerCase();
+  }
+}
+
+function escapeHtml(text: string): string {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+interface OnChainPaymentMatch {
+  txHash: string;
+  amountNanoton: string;
+  timestampMs: number;
+  provider: 'tonapi' | 'toncenter';
+}
+
+async function findOnChainGramPayment(
+  env: Env,
+  senderWalletRaw: string,
+  excludeUid: string
+): Promise<{ match: OnChainPaymentMatch | null; providerReachable: boolean }> {
+  const receiverAddress = (env.ADMIN_TON_ADDRESS || DEFAULT_ADMIN_TON_ADDRESS).trim();
+  const minFee = BigInt(env.VERIFICATION_FEE_NANOTON || DEFAULT_VERIFICATION_FEE_NANOTON.toString());
+  const expectedSender = normalizeTonAddress(senderWalletRaw);
+  const expectedReceiver = normalizeTonAddress(receiverAddress);
+  const now = Date.now();
+  let providerReachable = false;
+
+  if (!expectedSender || !expectedReceiver) {
+    return { match: null, providerReachable: true };
+  }
+
+  const isHashAlreadyUsed = async (txHash: string): Promise<boolean> => {
+    const cleanProof = `ONCHAIN_TON_${txHash}`;
+    const existing = await env.DB.prepare(
+      'SELECT uid FROM users WHERE verification_tx_hash = ? AND uid != ? LIMIT 1'
+    )
+      .bind(cleanProof, excludeUid)
+      .first<{ uid: string }>();
+    return !!existing;
+  };
+
+  // 1) Primary: TonAPI v2
+  try {
+    const res = await fetch(
+      `https://tonapi.io/v2/blockchain/accounts/${encodeURIComponent(receiverAddress)}/transactions?limit=30`,
+      { headers: { Accept: 'application/json' } }
+    );
+    if (res.ok) {
+      providerReachable = true;
+      const data: any = await res.json();
+      const txs: any[] = Array.isArray(data?.transactions) ? data.transactions : [];
+      for (const tx of txs) {
+        if (tx?.success === false || tx?.aborted === true) continue;
+        const inMsg = tx?.in_msg;
+        if (!inMsg || inMsg.bounced === true) continue;
+        const source = normalizeTonAddress(inMsg?.source?.address);
+        const dest = normalizeTonAddress(inMsg?.destination?.address);
+        if (source !== expectedSender || (dest && dest !== expectedReceiver)) continue;
+        let value = 0n;
+        try {
+          value = BigInt(String(inMsg.value || '0'));
+        } catch {
+          continue;
+        }
+        if (value < minFee) continue;
+        const utimeSec = Number(tx?.utime || 0);
+        const txTimeMs = utimeSec > 0 ? utimeSec * 1000 : now;
+        if (now - txTimeMs > PAYMENT_MAX_AGE_MS) continue;
+        const txHash = String(tx?.hash || '').trim();
+        if (!txHash) continue;
+        if (await isHashAlreadyUsed(txHash)) continue;
+        return {
+          match: { txHash, amountNanoton: value.toString(), timestampMs: txTimeMs, provider: 'tonapi' },
+          providerReachable: true
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('TonAPI check failed:', err);
+  }
+
+  // 2) Fallback: Toncenter v2
+  try {
+    const res = await fetch(
+      `https://toncenter.com/api/v2/getTransactions?address=${encodeURIComponent(receiverAddress)}&limit=30`,
+      { headers: { Accept: 'application/json' } }
+    );
+    if (res.ok) {
+      providerReachable = true;
+      const data: any = await res.json();
+      const txs: any[] = Array.isArray(data?.result) ? data.result : [];
+      for (const tx of txs) {
+        const inMsg = tx?.in_msg;
+        if (!inMsg) continue;
+        const source = normalizeTonAddress(inMsg?.source);
+        const dest = normalizeTonAddress(inMsg?.destination);
+        if (source !== expectedSender || (dest && dest !== expectedReceiver)) continue;
+        let value = 0n;
+        try {
+          value = BigInt(String(inMsg.value || '0'));
+        } catch {
+          continue;
+        }
+        if (value < minFee) continue;
+        const utimeSec = Number(tx?.utime || 0);
+        const txTimeMs = utimeSec > 0 ? utimeSec * 1000 : now;
+        if (now - txTimeMs > PAYMENT_MAX_AGE_MS) continue;
+        const txHash = String(tx?.transaction_id?.hash || '').trim();
+        if (!txHash) continue;
+        if (await isHashAlreadyUsed(txHash)) continue;
+        return {
+          match: { txHash, amountNanoton: value.toString(), timestampMs: txTimeMs, provider: 'toncenter' },
+          providerReachable: true
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Toncenter check failed:', err);
+  }
+
+  return { match: null, providerReachable };
+}
+
 async function handleVerifyWallet(request: Request, env: Env, cors: Record<string, string>): Promise<Response> {
   const ctx = await requireUser(request, env);
   if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401, cors);
-  const body = await readJsonBody<{ txHash?: string; autoVerify?: boolean; walletAddress?: string }>(request);
+  const body = await readJsonBody<{ txHash?: string; walletAddress?: string }>(request);
   const prev = mapUserRow(ctx.row);
   if (prev.status === 'banned') return jsonResponse({ error: 'Account banned' }, 403, cors);
 
-  const txHash = String(body.txHash || '').trim().slice(0, 256);
-  if (!txHash) return jsonResponse({ error: 'Missing transaction hash' }, 400, cors);
+  if (prev.isVerified) {
+    return jsonResponse({ verified: true, user: prev }, 200, cors);
+  }
 
-  const shouldAutoVerify = !!body.autoVerify && txHash.startsWith('AUTO_TON_') && txHash.length >= 16;
-  const nextVerified = prev.isVerified || shouldAutoVerify ? 1 : 0;
-  const nextWallet = typeof body.walletAddress === 'string' && body.walletAddress.length <= 128
-    ? body.walletAddress
-    : prev.walletAddress;
+  const walletAddress =
+    typeof body.walletAddress === 'string' && body.walletAddress.trim().length > 10 && body.walletAddress.trim().length <= 128
+      ? body.walletAddress.trim()
+      : (prev.walletAddress || '').trim();
 
-  await env.DB.prepare(
-    'UPDATE users SET verification_tx_hash = ?, is_verified = ?, wallet_address = ?, last_sync = ? WHERE uid = ?'
-  )
-    .bind(txHash, nextVerified, nextWallet, Date.now(), prev.uid)
-    .run();
+  if (!walletAddress) {
+    return jsonResponse({ error: 'Please connect your TON wallet first.' }, 400, cors);
+  }
+
+  const clientProof = String(body.txHash || '').trim().slice(0, 200);
+  const { match, providerReachable } = await findOnChainGramPayment(env, walletAddress, prev.uid);
+
+  if (match) {
+    const proofToStore = `ONCHAIN_TON_${match.txHash}`;
+    await env.DB.prepare(
+      'UPDATE users SET verification_tx_hash = ?, is_verified = 1, wallet_address = ?, last_sync = ? WHERE uid = ?'
+    )
+      .bind(proofToStore, walletAddress, Date.now(), prev.uid)
+      .run();
+
+    const updatedRow = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(prev.uid).first<DbUserRow>();
+    return jsonResponse({ verified: true, user: updatedRow ? mapUserRow(updatedRow) : prev }, 200, cors);
+  }
+
+  // Record pending proof for admin review visibility without ever auto-verifying unconfirmed payments
+  if (clientProof && !prev.verificationTxHash?.startsWith('ONCHAIN_TON_')) {
+    const pendingProof = clientProof.startsWith('PENDING_TON_') ? clientProof : `PENDING_TON_${clientProof}`;
+    await env.DB.prepare(
+      'UPDATE users SET verification_tx_hash = ?, wallet_address = ?, last_sync = ? WHERE uid = ?'
+    )
+      .bind(pendingProof.slice(0, 256), walletAddress, Date.now(), prev.uid)
+      .run();
+  }
 
   const updatedRow = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(prev.uid).first<DbUserRow>();
-  return jsonResponse({ user: updatedRow ? mapUserRow(updatedRow) : prev }, 200, cors);
+  const msg = providerReachable
+    ? 'Payment not confirmed on blockchain yet. If you just paid, please wait a few seconds and tap Re-check.'
+    : 'Blockchain verification service is temporarily busy. Please try Re-check in a moment.';
+
+  return jsonResponse(
+    {
+      verified: false,
+      pending: true,
+      error: msg,
+      user: updatedRow ? mapUserRow(updatedRow) : prev
+    },
+    202,
+    cors
+  );
+}
+
+async function handleTelegramWebhook(request: Request, env: Env, cors: Record<string, string>): Promise<Response> {
+  if (env.TG_WEBHOOK_SECRET) {
+    const headerSecret = request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '';
+    if (!timingSafeEqualStr(headerSecret, env.TG_WEBHOOK_SECRET)) {
+      return jsonResponse({ error: 'Forbidden' }, 403, cors);
+    }
+  }
+
+  if (!env.TG_BOT_TOKEN) {
+    return jsonResponse({ ok: true, skipped: 'missing_bot_token' }, 200, cors);
+  }
+
+  const update = await readJsonBody<any>(request);
+  const message = update?.message;
+  const chatId = message?.chat?.id;
+  const text = String(message?.text || '').trim();
+
+  if (!chatId || !text.startsWith('/start')) {
+    return jsonResponse({ ok: true }, 200, cors);
+  }
+
+  const parts = text.split(/\s+/);
+  const startParam = (parts[1] || '').trim().slice(0, 128);
+  const firstName = escapeHtml(String(message?.from?.first_name || 'Miner').slice(0, 48));
+
+  const appUrl = (env.APP_URL || DEFAULT_APP_URL).replace(/\/+$/, '');
+  const botUsername = (env.BOT_USERNAME || DEFAULT_BOT_USERNAME).replace(/^@/, '');
+  const settingsRow = await getSettingsRow(env);
+  const rawChannel = String(settingsRow?.tg_channel_id || '@SatoCryp').trim();
+  const channelUsername = rawChannel.replace(/^https?:\/\/t\.me\//i, '').replace(/^@/, '');
+  const channelUrl = channelUsername && !/^-?\d+$/.test(channelUsername)
+    ? `https://t.me/${channelUsername}`
+    : 'https://t.me/SatoCryp';
+
+  const playButton = startParam
+    ? {
+        text: '🚀 Play SatoCryp',
+        url: `https://t.me/${botUsername}?startapp=${encodeURIComponent(startParam)}`
+      }
+    : {
+        text: '🚀 Play SatoCryp',
+        web_app: { url: appUrl }
+      };
+
+  const caption = [
+    `👋 <b>Welcome to SatoCryp, ${firstName}!</b>`,
+    '',
+    '⚡ Tap to mine coins, upgrade your Profit/Hour cards, solve Daily Cipher & Combo, and unlock your <b>$SATO</b> airdrop allocation.',
+    '',
+    startParam
+      ? '🎁 <b>Referral link detected!</b> Tap <b>Play SatoCryp</b> below to claim your welcome bonus!'
+      : '👇 Tap below to start mining right now!'
+  ].join('\n');
+
+  const replyMarkup = {
+    inline_keyboard: [
+      [playButton],
+      [{ text: '📢 Join Official Channel', url: channelUrl }]
+    ]
+  };
+
+  try {
+    const photoRes = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/sendPhoto`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        photo: `${appUrl}/og-image.jpg`,
+        caption,
+        parse_mode: 'HTML',
+        reply_markup: replyMarkup
+      })
+    });
+    if (!photoRes.ok) {
+      await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: caption,
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+          reply_markup: replyMarkup
+        })
+      });
+    }
+  } catch (err) {
+    console.error('Telegram webhook send failed:', err);
+  }
+
+  return jsonResponse({ ok: true }, 200, cors);
+}
+
+async function handleAdminSetTelegramWebhook(
+  request: Request,
+  env: Env,
+  cors: Record<string, string>,
+  workerOrigin: string
+): Promise<Response> {
+  const admin = await requireAdmin(request, env);
+  if (!admin) return jsonResponse({ error: 'Unauthorized' }, 401, cors);
+  if (!env.TG_BOT_TOKEN) {
+    return jsonResponse({ error: 'TG_BOT_TOKEN secret is missing in Cloudflare Worker.' }, 400, cors);
+  }
+
+  const webhookUrl = `${workerOrigin}/api/telegram/webhook`;
+  const payload: Record<string, any> = {
+    url: webhookUrl,
+    allowed_updates: ['message']
+  };
+  if (env.TG_WEBHOOK_SECRET) {
+    payload.secret_token = env.TG_WEBHOOK_SECRET;
+  }
+
+  const res = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/setWebhook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data: any = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok) {
+    return jsonResponse({ error: data?.description || 'Failed to register Telegram webhook.' }, 502, cors);
+  }
+
+  return jsonResponse({ ok: true, webhookUrl }, 200, cors);
 }
 
 async function handleStaking(
@@ -1224,7 +1550,8 @@ export default {
         return jsonResponse({ ok: true, service: 'satocryp-api', backend: 'cloudflare-d1' }, 200, cors);
       }
 
-      // Public / Auth
+      // Public / Auth / Telegram Bot Webhook
+      if (method === 'POST' && path === '/api/telegram/webhook') return handleTelegramWebhook(request, env, cors);
       if (method === 'POST' && path === '/api/auth/telegram') return handleTelegramAuth(request, env, cors);
       if (method === 'GET' && path === '/api/leaderboard') return handleLeaderboard(env, cors);
       if (method === 'GET' && path === '/api/settings') {
@@ -1264,6 +1591,9 @@ export default {
       if (method === 'PUT' && path === '/api/admin/settings') return handleAdminSaveSettings(request, env, cors);
       if (method === 'POST' && path === '/api/admin/calculate-scores') return handleAdminCalculateScores(request, env, cors);
       if (method === 'POST' && path === '/api/admin/import-users') return handleAdminImportUsers(request, env, cors);
+      if (method === 'POST' && path === '/api/admin/telegram/set-webhook') {
+        return handleAdminSetTelegramWebhook(request, env, cors, url.origin);
+      }
 
       const banMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/ban$/);
       if (method === 'POST' && banMatch) {

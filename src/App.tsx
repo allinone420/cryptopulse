@@ -183,8 +183,53 @@ export default function App() {
     };
   }, [isAdminPath]);
 
+  const pollOnChainVerification = async (proofHash: string, connectedAddress: string, attempts = 6) => {
+    let lastResult = await verifyWallet(proofHash, connectedAddress);
+    if (lastResult?.verified) return lastResult;
+
+    for (let i = 1; i < attempts; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+      lastResult = await verifyWallet(proofHash, connectedAddress);
+      if (lastResult?.verified) return lastResult;
+    }
+    return lastResult;
+  };
+
+  const handleRecheckVerification = async () => {
+    const connectedAddress = wallet?.account?.address || tonConnectUI.account?.address || user?.walletAddress || '';
+    if (!connectedAddress) {
+      hapticNotification('error');
+      alert("Please connect your TON wallet first using the button at the top!");
+      return;
+    }
+
+    setIsVerifying(true);
+    try {
+      const result = await verifyWallet(user?.verificationTxHash || '', connectedAddress);
+      if (result?.verified) {
+        fireConfetti({
+          particleCount: 70,
+          spread: 75,
+          origin: { y: 0.5 },
+          colors: ['#0088CC', '#f3ba2f', '#ffffff']
+        });
+        setShowVerificationModal(false);
+        hapticNotification('success');
+        alert("On-Chain GRAM Verification Confirmed! Your account is now verified.");
+      } else {
+        hapticNotification('error');
+        alert(result?.error || "Payment not confirmed on blockchain yet. Please try again in a few seconds.");
+      }
+    } catch (err: any) {
+      alert(err?.message || "Verification check failed. Please try again.");
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
   const handleAirdropVerification = async () => {
-    if (!wallet && !tonConnectUI.account) {
+    const connectedAddress = wallet?.account?.address || tonConnectUI.account?.address || '';
+    if (!connectedAddress) {
       hapticNotification('error');
       alert("Please connect your TON wallet first using the button at the top!");
       return;
@@ -193,32 +238,35 @@ export default function App() {
     setIsVerifying(true);
     try {
       const transaction = {
-        validUntil: Math.floor(Date.now() / 1000) + 600, // 10 minutes (increased for better stability)
+        validUntil: Math.floor(Date.now() / 1000) + 600, // 10 minutes
         messages: [
           {
             address: AIRDROP_CONFIG.ADMIN_TON_ADDRESS,
-            amount: "100000000", // Exactly 0.1 TON in nanotons
+            amount: "100000000", // Exactly 0.1 GRAM in nanotons
           },
         ],
       };
 
       const result = await tonConnectUI.sendTransaction(transaction);
-      
-      // Use the first 24 chars of BOC as a proof ID
-      const proofHash = result.boc.slice(0, 24); 
-      
-      await verifyWallet(`AUTO_TON_${proofHash}`, true);
-      
-      fireConfetti({
-        particleCount: 70,
-        spread: 75,
-        origin: { y: 0.5 },
-        colors: ['#0088CC', '#f3ba2f', '#ffffff']
-      });
-      
-      setShowVerificationModal(false);
-      hapticNotification('success');
-      alert("Official Airdrop Verification Successful! Your score is now pending technical review.");
+      const proofHash = result.boc.slice(0, 24);
+      const verifyResult = await pollOnChainVerification(proofHash, connectedAddress, 6);
+
+      if (verifyResult?.verified) {
+        fireConfetti({
+          particleCount: 70,
+          spread: 75,
+          origin: { y: 0.5 },
+          colors: ['#0088CC', '#f3ba2f', '#ffffff']
+        });
+        setShowVerificationModal(false);
+        hapticNotification('success');
+        alert("Official On-Chain GRAM Verification Successful! Your account is now verified.");
+      } else {
+        alert(
+          verifyResult?.error ||
+            "Transaction sent! It is still confirming on the TON network. Tap 'Already Paid? Re-check Payment' in a moment."
+        );
+      }
     } catch (err: any) {
       console.error("Verification failed:", err);
       const errorMsg = err?.message || err?.toString() || "Unknown error";
@@ -1202,11 +1250,11 @@ export default function App() {
                      <div className="flex justify-between items-center text-left">
                         <div>
                           <p className="text-[10px] text-text-secondary uppercase font-black tracking-widest leading-none mb-1">Method</p>
-                          <p className="text-accent-blue font-bold text-xs flex items-center gap-1">Automated TON Pay</p>
+                          <p className="text-accent-blue font-bold text-xs flex items-center gap-1">Automated GRAM Pay</p>
                         </div>
                         <div className="text-right">
                           <p className="text-[10px] text-text-secondary uppercase font-black tracking-widest leading-none mb-1">Fee</p>
-                          <p className="text-white font-black text-xs">0.1 TON</p>
+                          <p className="text-white font-black text-xs">0.1 GRAM</p>
                         </div>
                      </div>
                      <div className="h-px bg-white/5" />
@@ -1240,9 +1288,17 @@ export default function App() {
                    )}
                  </button>
 
+                 <button
+                   disabled={(!wallet && !tonConnectUI.account) || isVerifying}
+                   onClick={handleRecheckVerification}
+                   className="w-full bg-white/5 border border-white/10 text-white py-3 rounded-2xl font-bold uppercase text-[11px] tracking-wider hover:bg-white/10 active:scale-[0.98] transition-all disabled:opacity-30"
+                 >
+                   Already Paid? Re-check Payment
+                 </button>
+
                  <button 
                    onClick={() => setShowVerificationModal(false)}
-                   className="text-[10px] text-text-secondary uppercase font-bold tracking-widest hover:text-white transition-colors py-2 mt-2"
+                   className="text-[10px] text-text-secondary uppercase font-bold tracking-widest hover:text-white transition-colors py-2"
                  >
                     Maybe Later
                  </button>

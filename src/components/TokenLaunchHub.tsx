@@ -256,7 +256,7 @@ export default function TokenLaunchHub({
                     {user.isVerified ? 'Sybil Verified: 1.5x Booster Applied' : 'Unverified: 0.8x Baseline Rate'}
                   </p>
                   <p className="text-[10px] opacity-80">
-                    {user.isVerified ? 'Your account is cleared for 100% token claim.' : 'Complete 0.1 TON verification to unlock the +50% bonus.'}
+                    {user.isVerified ? 'Your account is cleared for 100% token claim.' : 'Complete 0.1 GRAM verification to unlock the +50% bonus.'}
                   </p>
                 </div>
               </div>
@@ -609,11 +609,11 @@ export default function TokenLaunchHub({
               </div>
               <div className="flex items-center gap-2">
                 {user.isVerified ? <CheckCircle2 size={14} className="text-emerald-400" /> : <AlertCircle size={14} className="text-amber-400" />}
-                <span className={user.isVerified ? 'text-white' : 'text-text-secondary'}>On-Chain Identity Verified (0.1 TON)</span>
+                <span className={user.isVerified ? 'text-white' : 'text-text-secondary'}>On-Chain Identity Verified (0.1 GRAM)</span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 size={14} className="text-emerald-400" />
-                <span className="text-white">Smart Contract Gas Fee Sponsored (~0.02 TON)</span>
+                <span className="text-white">Smart Contract Gas Fee Sponsored (~0.02 GRAM)</span>
               </div>
             </div>
 

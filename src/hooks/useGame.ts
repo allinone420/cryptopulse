@@ -773,14 +773,25 @@ export const useGame = (activeTab?: string, skipInit: boolean = false) => {
     }
   }, [setUser]);
 
-  const verifyWallet = useCallback(async (txHash: string, autoVerify: boolean = false) => {
+  const verifyWallet = useCallback(async (txHash: string, walletAddress?: string) => {
     const current = latestUserRef.current;
-    if (!current || current.status === 'banned') return;
-    const res = await cfFetch<{ user: UserData }>('/api/action/verify-wallet', {
-      method: 'POST',
-      body: { txHash, autoVerify, walletAddress: current.walletAddress }
-    });
+    if (!current || current.status === 'banned') {
+      return { verified: false, pending: false, error: 'Account unavailable' };
+    }
+    const res = await cfFetch<{ verified?: boolean; pending?: boolean; error?: string; user?: UserData }>(
+      '/api/action/verify-wallet',
+      {
+        method: 'POST',
+        body: { txHash, walletAddress: walletAddress || current.walletAddress }
+      }
+    );
     if (res?.user) setUser(res.user);
+    return {
+      verified: !!res?.verified || !!res?.user?.isVerified,
+      pending: !!res?.pending,
+      error: res?.error,
+      user: res?.user
+    };
   }, [setUser]);
 
   const stakeTokens = useCallback(async (poolId: string, amount: number, durationDays: number, apy: number) => {
