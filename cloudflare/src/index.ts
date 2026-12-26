@@ -1116,7 +1116,7 @@ async function handleTelegramWebhook(request: Request, env: Env, cors: Record<st
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         chat_id: chatId,
-        photo: `${appUrl}/og-image.jpg`,
+        photo: `${appUrl}/welcome-banner.jpg`,
         caption,
         parse_mode: 'HTML',
         reply_markup: replyMarkup
