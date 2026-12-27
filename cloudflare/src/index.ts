@@ -1116,7 +1116,7 @@ async function handleTelegramWebhook(request: Request, env: Env, cors: Record<st
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         chat_id: chatId,
-        photo: `${appUrl}/welcome-banner.jpg`,
+        photo: `${appUrl}/welcome-banner.jpg?v=2`,
         caption,
         parse_mode: 'HTML',
         reply_markup: replyMarkup
@@ -1173,7 +1173,7 @@ async function handleAdminSetTelegramWebhook(
     return jsonResponse({ error: data?.description || 'Failed to register Telegram webhook.' }, 502, cors);
   }
 
-  return jsonResponse({ ok: true, webhookUrl }, 200, cors);
+  return jsonResponse({ ok: true, webhookUrl, welcomeBanner: 'welcome-banner.jpg?v=2', version: '2026-12-27' }, 200, cors);
 }
 
 async function handleStaking(
@@ -1547,7 +1547,17 @@ export default {
 
     try {
       if (path === '/' || path === '/health') {
-        return jsonResponse({ ok: true, service: 'satocryp-api', backend: 'cloudflare-d1' }, 200, cors);
+        return jsonResponse(
+          {
+            ok: true,
+            service: 'satocryp-api',
+            backend: 'cloudflare-d1',
+            version: '2026-12-27',
+            welcomeBanner: 'welcome-banner.jpg?v=2'
+          },
+          200,
+          cors
+        );
       }
 
       // Public / Auth / Telegram Bot Webhook

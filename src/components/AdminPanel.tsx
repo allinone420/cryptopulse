@@ -182,12 +182,16 @@ export default function AdminPanel() {
   const activateBotWebhook = async () => {
     setSettingWebhook(true);
     try {
-      const res = await cfFetch<{ ok: boolean; webhookUrl: string }>('/api/admin/telegram/set-webhook', {
+      const res = await cfFetch<{ ok: boolean; webhookUrl: string; welcomeBanner?: string }>('/api/admin/telegram/set-webhook', {
         method: 'POST',
         admin: true
       });
-      showToast(`Bot /start webhook active!`);
-      console.info('Telegram webhook registered:', res.webhookUrl);
+      if (res?.welcomeBanner?.includes('welcome-banner.jpg')) {
+        showToast('Webhook active! 16:9 welcome banner confirmed.');
+      } else {
+        showToast('Webhook active, but satocryp-api needs redeploy for 16:9 banner.', 'error');
+      }
+      console.info('Telegram webhook registered:', res.webhookUrl, res.welcomeBanner);
     } catch (err: any) {
       showToast(err?.message || 'Failed to activate bot webhook.', 'error');
     } finally {
