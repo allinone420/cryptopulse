@@ -836,13 +836,13 @@ export default function App() {
   };
 
   const renderFriends = () => (
-    <div className="p-5 flex flex-col gap-6 pb-24 overflow-y-auto max-h-screen">
+    <div className="p-5 flex flex-col gap-6 pb-6">
       <div className="flex flex-col items-center text-center gap-4 mt-4">
-        <div className="w-20 h-20 bg-card-bg rounded-[28px] flex items-center justify-center text-accent-gold transform rotate-6 border-b-4 border-black/20 shadow-xl">
+        <div className="w-20 h-20 bg-card-bg rounded-[28px] flex items-center justify-center text-accent-gold border border-white/5 border-b-4 border-b-black/25 shadow-xl">
           <Users size={32} />
         </div>
         <div>
-          <h2 className="text-2xl font-black text-white italic uppercase tracking-tighter">Invite Squad</h2>
+          <h2 className="text-2xl font-black text-white uppercase tracking-tight">Invite Squad</h2>
           <p className="text-text-secondary text-xs max-w-[280px]">Grow your community and earn rewards per user!</p>
         </div>
       </div>
@@ -1393,7 +1393,7 @@ export default function App() {
                     <Trophy size={40} />
                   </div>
                   <div>
-                    <h3 className="text-2xl font-black italic text-white leading-tight">LEVEL UPGRADE</h3>
+                    <h3 className="text-2xl font-black text-white tracking-tight leading-tight">LEVEL UPGRADE</h3>
                     <p className="text-text-secondary text-sm">Enhance your tapping power</p>
                   </div>
                 </div>
@@ -1433,17 +1433,41 @@ export default function App() {
                   </div>
 
                   {/* Level Roadmap */}
-                  <div className="flex flex-col gap-2 mt-2 max-h-[200px] overflow-y-auto pr-2 custom-scrollbar bg-black/20 p-3 rounded-2xl border border-white/5">
-                    <p className="text-[10px] text-text-secondary uppercase font-black sticky top-0 bg-transparent py-1 backdrop-blur-sm">Roadmap (Available Levels)</p>
-                    {LEVELS.map((lvl) => (
-                      <div key={lvl.level} className={`flex justify-between items-center p-2 rounded-lg text-[10px] ${lvl.level === user?.level ? 'bg-accent-gold/20' : 'bg-black/20'}`}>
-                        <div className="flex items-center gap-2">
-                           <span className={lvl.level <= (user?.level || 1) ? 'text-accent-gold' : 'text-text-secondary'}>#{lvl.level}</span>
-                           <span className="font-bold text-white uppercase">{lvl.name}</span>
-                        </div>
-                        <span className="text-accent-gold font-bold">+{lvl.tapValue} Tap / {(lvl.passiveRate * 3600).toLocaleString()} PPH</span>
-                      </div>
-                    ))}
+                  <div className="mt-5 rounded-2xl bg-[#131720] border border-white/[0.08] overflow-hidden">
+                    <div className="px-3.5 py-2.5 bg-white/[0.04] border-b border-white/[0.07] flex items-center justify-between">
+                      <span className="text-[10px] text-white/85 uppercase font-bold tracking-wider">Roadmap</span>
+                      <span className="text-[10px] text-text-secondary font-medium">Available Levels ({LEVELS.length})</span>
+                    </div>
+                    <div className="max-h-[192px] overflow-y-auto p-2.5 flex flex-col gap-1.5 custom-scrollbar">
+                      {LEVELS.map((lvl) => {
+                        const isCurrent = lvl.level === (user?.level || 1);
+                        const isUnlocked = lvl.level <= (user?.level || 1);
+                        return (
+                          <div
+                            key={lvl.level}
+                            className={`flex justify-between items-center px-3 py-2 rounded-xl text-[11px] border ${
+                              isCurrent
+                                ? 'bg-accent-gold/15 border-accent-gold/35'
+                                : isUnlocked
+                                  ? 'bg-white/[0.04] border-white/[0.06]'
+                                  : 'bg-black/20 border-transparent'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className={`font-bold w-6 shrink-0 ${isUnlocked ? 'text-accent-gold' : 'text-text-secondary'}`}>
+                                #{lvl.level}
+                              </span>
+                              <span className={`font-bold uppercase truncate ${isCurrent ? 'text-accent-gold' : 'text-white'}`}>
+                                {lvl.name}
+                              </span>
+                            </div>
+                            <span className="text-accent-gold font-semibold text-[10px] whitespace-nowrap shrink-0 ml-2">
+                              +{lvl.tapValue} Tap / {(lvl.passiveRate * 3600).toLocaleString()} PPH
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   <button 
