@@ -9,17 +9,19 @@ import {
   Check,
   Calendar
 } from 'lucide-react';
-import { UserData } from '../types/game';
-import { TOKEN_CONFIG } from '../lib/constants';
+import { GlobalSettings, UserData } from '../types/game';
+import { TOKEN_CONFIG, calculateSatoAllocation } from '../lib/constants';
 import WebApp from '@twa-dev/sdk';
 
 interface TokenLaunchHubProps {
   user: UserData;
+  settings?: GlobalSettings | null;
   onVerifyClick: () => void;
 }
 
 export default function TokenLaunchHub({
   user,
+  settings,
   onVerifyClick
 }: TokenLaunchHubProps) {
   const [activeSubTab, setActiveSubTab] = useState<'allocation' | 'roadmap' | 'tokenomics'>('allocation');
@@ -57,18 +59,43 @@ export default function TokenLaunchHub({
     } catch (e) {}
   };
 
-  // Dynamic Token Allocation Calculation
-  const coinsWeight = (user.coins || 0) * 0.0001;
-  const pphPerHour = Math.floor((user.passiveIncomeRate || 0) * 3600);
-  const pphWeight = (pphPerHour / 1000) * 0.5;
-  const referralBonus = (user.referralCount || 0) * 50;
-  const taskBonus = (user.completedTasks?.length || 0) * 20;
-  const streakBonus = (user.dailyStreak || 0) * 30;
+  // Unified Token Allocation Calculation (matches backend /api/admin/calculate-scores)
+  const allocation = calculateSatoAllocation({
+    coins: user.coins || 0,
+    passiveIncomeRate: user.passiveIncomeRate || 0,
+    referralCount: user.referralCount || 0,
+    completedTasksCount: user.completedTasks?.length || 0,
+    dailyStreak: user.dailyStreak || 0,
+    isVerified: !!user.isVerified
+  });
 
-  const rawScore = coinsWeight + pphWeight + referralBonus + taskBonus + streakBonus;
-  const verificationMultiplier = user.isVerified ? 1.5 : 0.8;
-  const estimatedSatoTokens = Math.max(500, Math.floor(rawScore * verificationMultiplier));
-  const estimatedUsdVal = (estimatedSatoTokens * TOKEN_CONFIG.ESTIMATED_LISTING_PRICE_USD).toFixed(2);
+  // Live Admin-Controlled Airdrop Status & Notice
+  const airdropStatus = settings?.airdropStatus || 'paused';
+  const statusMeta =
+    airdropStatus === 'active'
+      ? {
+          label: 'Airdrop Live',
+          dotClass: 'bg-emerald-400 animate-pulse',
+          textClass: 'text-emerald-400',
+          summary: 'Airdrop qualification is live. Keep your TON wallet connected and verified.'
+        }
+      : airdropStatus === 'completed'
+        ? {
+            label: 'Airdrop Completed',
+            dotClass: 'bg-accent-blue',
+            textClass: 'text-accent-blue',
+            summary: 'This airdrop round has been completed.'
+          }
+        : {
+            label: 'Pre-Launch · Paused',
+            dotClass: 'bg-amber-400',
+            textClass: 'text-amber-400',
+            summary: 'On-chain distribution opens at TGE (Feb 16, 2027). Keep growing your score now.'
+          };
+
+  const airdropNotice =
+    settings?.airdropMessage?.trim() ||
+    'Airdrop eligibility depends on total coins, passive profit, referrals, tasks, and daily streaks. Verify your wallet to unlock the 1.5x multiplier.';
 
   return (
     <div className="flex flex-col gap-5 w-full pb-6 pt-2">
@@ -78,8 +105,10 @@ export default function TokenLaunchHub({
 
         <div className="flex items-center justify-between mb-3 relative z-10">
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="text-[11px] font-mono tracking-wider uppercase text-emerald-400 font-bold">TGE Phase 2 Active</span>
+            <span className={`w-2.5 h-2.5 rounded-full ${statusMeta.dotClass}`} />
+            <span className={`text-[11px] font-mono tracking-wider uppercase font-bold ${statusMeta.textClass}`}>
+              {statusMeta.label}
+            </span>
           </div>
           <span className="text-[11px] text-text-secondary font-medium">{TOKEN_CONFIG.NETWORK}</span>
         </div>
@@ -146,20 +175,23 @@ export default function TokenLaunchHub({
       {/* Sub-Tab 1: MY ALLOCATION CALCULATOR */}
       {activeSubTab === 'allocation' && (
         <div className="flex flex-col gap-4 px-4">
-          {/* Main Allocated Value Card */}
+          {/* Main Allocated Value Card (no speculative USD pricing) */}
           <div className="bg-gradient-to-br from-[#1c212b] via-[#161b24] to-[#0f1218] border border-accent-gold/20 p-5 rounded-3xl relative overflow-hidden shadow-lg">
-            <div className="flex justify-between items-start mb-3">
+            <div className="flex justify-between items-center gap-3 mb-3">
               <div>
-                <span className="text-[10px] uppercase font-bold tracking-widest text-accent-gold">Estimated Balance</span>
+                <span className="text-[10px] uppercase font-bold tracking-widest text-accent-gold">Estimated Allocation</span>
                 <div className="flex items-baseline gap-2 mt-1">
-                  <h3 className="text-3xl font-black text-white tracking-tight">{estimatedSatoTokens.toLocaleString()}</h3>
+                  <h3 className="text-3xl font-black text-white tracking-tight font-mono">{allocation.total.toLocaleString()}</h3>
                   <span className="text-accent-gold font-bold text-sm">$SATO</span>
                 </div>
               </div>
-              <div className="text-right">
-                <span className="text-[10px] uppercase font-bold tracking-widest text-emerald-400">Target Value</span>
-                <p className="text-xl font-black text-emerald-400 mt-1">~${estimatedUsdVal}</p>
-                <span className="text-[9px] text-text-secondary font-mono">@ ${TOKEN_CONFIG.ESTIMATED_LISTING_PRICE_USD} TGE</span>
+              <div className={`px-3 py-1.5 rounded-xl border text-right shrink-0 ${
+                user.isVerified
+                  ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
+                  : 'bg-amber-500/10 border-amber-500/20 text-amber-300'
+              }`}>
+                <span className="text-[9px] uppercase tracking-wider font-bold block opacity-80">Multiplier</span>
+                <span className="text-sm font-black font-mono">{allocation.multiplier}x</span>
               </div>
             </div>
 
@@ -170,7 +202,7 @@ export default function TokenLaunchHub({
                 : 'bg-amber-500/10 border-amber-500/20 text-amber-300'
             }`}>
               <div className="flex items-center gap-2">
-                <ShieldCheck size={18} />
+                <ShieldCheck size={18} className="shrink-0" />
                 <div className="text-left">
                   <p className="text-xs font-bold leading-tight">
                     {user.isVerified ? 'Sybil Verified: 1.5x Booster Applied' : 'Unverified: 0.8x Baseline Rate'}
@@ -203,48 +235,52 @@ export default function TokenLaunchHub({
             <div className="flex flex-col divide-y divide-white/5 text-xs">
               <div className="py-2.5 flex justify-between items-center">
                 <div className="flex items-center gap-2 text-text-secondary">
-                  <Coins size={14} className="text-accent-gold" />
+                  <Coins size={14} className="text-accent-gold shrink-0" />
                   <span>Tap & Coin Balance ({Math.floor(user.coins || 0).toLocaleString()})</span>
                 </div>
-                <span className="font-bold text-white font-mono">+{Math.floor(coinsWeight).toLocaleString()} $SATO</span>
+                <span className="font-bold text-white font-mono">+{Math.floor(allocation.coinsWeight).toLocaleString()} $SATO</span>
               </div>
 
               <div className="py-2.5 flex justify-between items-center">
                 <div className="flex items-center gap-2 text-text-secondary">
-                  <TrendingUp size={14} className="text-accent-blue" />
-                  <span>Profit Per Hour (+{pphPerHour.toLocaleString()}/h)</span>
+                  <TrendingUp size={14} className="text-accent-blue shrink-0" />
+                  <span>Profit Per Hour (+{allocation.pphPerHour.toLocaleString()}/h)</span>
                 </div>
-                <span className="font-bold text-white font-mono">+{Math.floor(pphWeight).toLocaleString()} $SATO</span>
+                <span className="font-bold text-white font-mono">+{Math.floor(allocation.pphWeight).toLocaleString()} $SATO</span>
               </div>
 
               <div className="py-2.5 flex justify-between items-center">
                 <div className="flex items-center gap-2 text-text-secondary">
-                  <Rocket size={14} className="text-purple-400" />
+                  <Rocket size={14} className="text-purple-400 shrink-0" />
                   <span>Referrals ({user.referralCount || 0} miners invited)</span>
                 </div>
-                <span className="font-bold text-white font-mono">+{referralBonus.toLocaleString()} $SATO</span>
+                <span className="font-bold text-white font-mono">+{allocation.referralBonus.toLocaleString()} $SATO</span>
               </div>
 
               <div className="py-2.5 flex justify-between items-center">
                 <div className="flex items-center gap-2 text-text-secondary">
-                  <CheckCircle2 size={14} className="text-emerald-400" />
+                  <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
                   <span>Completed Tasks & Streaks</span>
                 </div>
-                <span className="font-bold text-white font-mono">+{(taskBonus + streakBonus).toLocaleString()} $SATO</span>
+                <span className="font-bold text-white font-mono">+{(allocation.taskBonus + allocation.streakBonus).toLocaleString()} $SATO</span>
               </div>
             </div>
           </div>
 
-          {/* TGE Distribution Notice */}
+          {/* Live Admin Airdrop Status & Notice */}
           <div className="bg-card-bg border border-white/10 rounded-2xl p-4 flex items-start gap-3">
             <div className="w-9 h-9 rounded-xl bg-accent-gold/10 flex items-center justify-center text-accent-gold shrink-0 mt-0.5">
               <Calendar size={18} />
             </div>
             <div className="flex flex-col gap-1">
-              <h4 className="text-xs font-bold text-white">TGE Distribution Schedule</h4>
-              <p className="text-[11px] text-text-secondary leading-relaxed">
-                On-chain $SATO claims open at TGE (Feb 16, 2027) directly to your connected TON wallet. Keep your account verified to lock in the 1.5x booster multiplier.
-              </p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h4 className="text-xs font-bold text-white">Official Airdrop Notice</h4>
+                <span className={`text-[10px] font-bold uppercase tracking-wider ${statusMeta.textClass}`}>
+                  {statusMeta.label}
+                </span>
+              </div>
+              <p className="text-[11px] text-text-secondary leading-relaxed">{airdropNotice}</p>
+              <p className="text-[10px] text-white/50 mt-0.5">{statusMeta.summary}</p>
             </div>
           </div>
         </div>

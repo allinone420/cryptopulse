@@ -17,6 +17,8 @@ export interface GlobalSettings {
   dailyCipherReward?: number;
   dailyComboCards?: string[];
   dailyComboReward?: number;
+  airdropMessage?: string;
+  airdropStatus?: 'paused' | 'active' | 'completed';
 }
 
 export interface UserData {

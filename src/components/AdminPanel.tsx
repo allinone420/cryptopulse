@@ -24,10 +24,11 @@ import {
   Award,
   Plus,
   Ban,
-  AlertCircle
+  AlertCircle,
+  Download
 } from 'lucide-react';
 import { MINE_CARDS } from '../lib/constants';
-import { cfFetch, getCfAdminToken, setCfAdminToken } from '../lib/cfApi';
+import { CF_API_URL, cfFetch, getCfAdminToken, setCfAdminToken } from '../lib/cfApi';
 
 type AdminTab = 'dashboard' | 'users' | 'airdrop' | 'settings';
 
@@ -176,6 +177,44 @@ export default function AdminPanel() {
       showToast(err?.message || 'Failed to calculate scores', 'error');
     } finally {
       setCalculatingScores(false);
+    }
+  };
+
+  const [exportingCsv, setExportingCsv] = useState<'all' | 'verified' | null>(null);
+
+  const exportAirdropCsv = async (verifiedOnly: boolean) => {
+    setExportingCsv(verifiedOnly ? 'verified' : 'all');
+    try {
+      const token = getCfAdminToken();
+      const res = await fetch(
+        `${CF_API_URL}/api/admin/export-airdrop?verifiedOnly=${verifiedOnly ? '1' : '0'}`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        }
+      );
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody?.error || `Export failed (${res.status})`);
+      }
+      const csvText = await res.text();
+      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const dateTag = new Date().toISOString().slice(0, 10);
+      link.href = blobUrl;
+      link.download = verifiedOnly
+        ? `satocryp-airdrop-verified-${dateTag}.csv`
+        : `satocryp-airdrop-all-${dateTag}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+      showToast(verifiedOnly ? 'Verified users CSV downloaded!' : 'All users CSV downloaded!');
+    } catch (err: any) {
+      console.error('CSV export failed:', err);
+      showToast(err?.message || 'Failed to export CSV', 'error');
+    } finally {
+      setExportingCsv(null);
     }
   };
 
@@ -824,29 +863,50 @@ export default function AdminPanel() {
     return (
       <div className="flex flex-col gap-4 sm:gap-5">
         {/* Action Strip */}
-        <div className="bg-[#161b25] border border-white/[0.07] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-accent-gold/15 text-accent-gold flex items-center justify-center shrink-0">
-              <Award size={19} />
+        <div className="bg-[#161b25] border border-white/[0.07] rounded-2xl p-4 flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-accent-gold/15 text-accent-gold flex items-center justify-center shrink-0">
+                <Award size={19} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-white">
+                  Airdrop Status:{' '}
+                  <span className="capitalize text-accent-gold">{airdropStatus}</span>
+                </p>
+                <p className="text-[11px] text-text-secondary">
+                  {pendingVerifications.length} pending verification{pendingVerifications.length === 1 ? '' : 's'} · Unified $SATO formula
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-sm font-semibold text-white">
-                Airdrop Status:{' '}
-                <span className="capitalize text-accent-gold">{airdropStatus}</span>
-              </p>
-              <p className="text-[11px] text-text-secondary">
-                {pendingVerifications.length} pending verification{pendingVerifications.length === 1 ? '' : 's'}
-              </p>
-            </div>
+            <button
+              onClick={calculateAirdropScores}
+              disabled={calculatingScores}
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-accent-gold text-black rounded-xl font-bold text-xs sm:text-sm hover:brightness-105 active:scale-95 transition-all disabled:opacity-50"
+            >
+              {calculatingScores ? <RefreshCw className="animate-spin" size={15} /> : <Zap size={15} />}
+              {calculatingScores ? 'Calculating...' : 'Recalculate Scores'}
+            </button>
           </div>
-          <button
-            onClick={calculateAirdropScores}
-            disabled={calculatingScores}
-            className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-accent-gold text-black rounded-xl font-bold text-xs sm:text-sm hover:brightness-105 active:scale-95 transition-all disabled:opacity-50"
-          >
-            {calculatingScores ? <RefreshCw className="animate-spin" size={15} /> : <Zap size={15} />}
-            {calculatingScores ? 'Calculating...' : 'Recalculate Scores'}
-          </button>
+
+          <div className="grid grid-cols-2 gap-2 pt-3 border-t border-white/[0.06]">
+            <button
+              onClick={() => exportAirdropCsv(false)}
+              disabled={exportingCsv !== null}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 bg-white/[0.06] hover:bg-white/[0.1] active:scale-[0.98] text-white rounded-xl font-semibold text-xs transition-all disabled:opacity-50"
+            >
+              {exportingCsv === 'all' ? <RefreshCw className="animate-spin" size={13} /> : <Download size={13} />}
+              <span>Export All CSV</span>
+            </button>
+            <button
+              onClick={() => exportAirdropCsv(true)}
+              disabled={exportingCsv !== null}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 active:scale-[0.98] text-emerald-300 border border-emerald-500/25 rounded-xl font-semibold text-xs transition-all disabled:opacity-50"
+            >
+              {exportingCsv === 'verified' ? <RefreshCw className="animate-spin" size={13} /> : <Download size={13} />}
+              <span>Verified CSV</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -935,7 +995,7 @@ export default function AdminPanel() {
                       </div>
                       <div className="flex items-center gap-2.5 shrink-0">
                         <span className="text-xs font-mono font-bold text-accent-gold">
-                          {(u.airdropScore || 0).toLocaleString()}
+                          {(u.airdropScore || 0).toLocaleString()} $SATO
                         </span>
                         {u.isVerified ? (
                           <span className="text-[10px] bg-emerald-500/15 text-emerald-400 px-2 py-0.5 rounded-full font-semibold">

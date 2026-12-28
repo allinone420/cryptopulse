@@ -27,13 +27,60 @@ export const REFERRAL_REWARD_REFEREE = 2500;
 export const DAILY_CIPHER_REWARD = 1000000; // 1M for cipher
 export const DAILY_COMBO_REWARD = 5000000; // 5M for combo
 
+export const SATO_ALLOCATION_CONFIG = {
+  COIN_WEIGHT: 0.0001,
+  PPH_PER_1000_WEIGHT: 0.5,
+  REFERRAL_BONUS: 50,
+  TASK_BONUS: 20,
+  STREAK_BONUS: 30,
+  VERIFIED_MULTIPLIER: 1.5,
+  UNVERIFIED_MULTIPLIER: 0.8,
+  MIN_ALLOCATION: 0
+} as const;
+
+export function calculateSatoAllocation(params: {
+  coins?: number;
+  passiveIncomeRate?: number;
+  referralCount?: number;
+  completedTasksCount?: number;
+  dailyStreak?: number;
+  isVerified?: boolean;
+}) {
+  const coinsWeight = Math.max(0, Number(params.coins) || 0) * SATO_ALLOCATION_CONFIG.COIN_WEIGHT;
+  const pphPerHour = Math.floor(Math.max(0, Number(params.passiveIncomeRate) || 0) * 3600);
+  const pphWeight = (pphPerHour / 1000) * SATO_ALLOCATION_CONFIG.PPH_PER_1000_WEIGHT;
+  const referralBonus = Math.max(0, Number(params.referralCount) || 0) * SATO_ALLOCATION_CONFIG.REFERRAL_BONUS;
+  const taskBonus = Math.max(0, Number(params.completedTasksCount) || 0) * SATO_ALLOCATION_CONFIG.TASK_BONUS;
+  const streakBonus = Math.max(0, Number(params.dailyStreak) || 0) * SATO_ALLOCATION_CONFIG.STREAK_BONUS;
+
+  const rawScore = coinsWeight + pphWeight + referralBonus + taskBonus + streakBonus;
+  const multiplier = params.isVerified
+    ? SATO_ALLOCATION_CONFIG.VERIFIED_MULTIPLIER
+    : SATO_ALLOCATION_CONFIG.UNVERIFIED_MULTIPLIER;
+  const total = Math.max(SATO_ALLOCATION_CONFIG.MIN_ALLOCATION, Math.floor(rawScore * multiplier));
+
+  return {
+    coinsWeight,
+    pphPerHour,
+    pphWeight,
+    referralBonus,
+    taskBonus,
+    streakBonus,
+    rawScore,
+    multiplier,
+    total
+  };
+}
+
 export const AIRDROP_CONFIG = {
   MIN_TRANSACTION_AMOUNT: 0.1, // Exactly 0.1 GRAM
   ADMIN_TON_ADDRESS: "UQCOm226BaYcBEJY4Lm4fw5Vk4LT7G_aChSi5xs8G3bKb47J", // Admin's dedicated SatoCryp Fee TON/GRAM wallet
   WEIGHTS: {
-    COINS: 0.001,       // Reduced weight for raw coins
-    PROFIT_PER_HOUR: 0.2, // Balanced weight for PPH
-    REFERRALS: 200      // Realistic referral bonus
+    COINS: SATO_ALLOCATION_CONFIG.COIN_WEIGHT,
+    PPH_PER_1000: SATO_ALLOCATION_CONFIG.PPH_PER_1000_WEIGHT,
+    REFERRALS: SATO_ALLOCATION_CONFIG.REFERRAL_BONUS,
+    TASKS: SATO_ALLOCATION_CONFIG.TASK_BONUS,
+    STREAK: SATO_ALLOCATION_CONFIG.STREAK_BONUS
   },
   VERIFICATION_FEE_TON: "0.1"
 };

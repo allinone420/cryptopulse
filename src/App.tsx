@@ -974,6 +974,7 @@ export default function App() {
     <div className="w-full">
       <TokenLaunchHub
         user={user!}
+        settings={settings}
         onVerifyClick={() => setShowVerificationModal(true)}
       />
     </div>

@@ -14,10 +14,39 @@ export const REFERRAL_REWARD_REFERRER = 5000;
 export const REFERRAL_REWARD_REFEREE = 2500;
 
 export const AIRDROP_WEIGHTS = {
-  COINS: 0.001,
-  PROFIT_PER_HOUR: 0.2,
-  REFERRALS: 200
-};
+  COINS: 0.0001,
+  PPH_PER_1000: 0.5,
+  REFERRALS: 50,
+  TASKS: 20,
+  STREAK: 30,
+  VERIFIED_MULTIPLIER: 1.5,
+  UNVERIFIED_MULTIPLIER: 0.8,
+  MIN_ALLOCATION: 0
+} as const;
+
+export function calculateAirdropAllocation(params: {
+  coins?: number;
+  passiveIncomeRate?: number;
+  referralCount?: number;
+  completedTasksCount?: number;
+  dailyStreak?: number;
+  isVerified?: boolean;
+}) {
+  const coinsWeight = Math.max(0, Number(params.coins) || 0) * AIRDROP_WEIGHTS.COINS;
+  const pphPerHour = Math.floor(Math.max(0, Number(params.passiveIncomeRate) || 0) * 3600);
+  const pphWeight = (pphPerHour / 1000) * AIRDROP_WEIGHTS.PPH_PER_1000;
+  const referralBonus = Math.max(0, Number(params.referralCount) || 0) * AIRDROP_WEIGHTS.REFERRALS;
+  const taskBonus = Math.max(0, Number(params.completedTasksCount) || 0) * AIRDROP_WEIGHTS.TASKS;
+  const streakBonus = Math.max(0, Number(params.dailyStreak) || 0) * AIRDROP_WEIGHTS.STREAK;
+
+  const rawScore = coinsWeight + pphWeight + referralBonus + taskBonus + streakBonus;
+  const multiplier = params.isVerified
+    ? AIRDROP_WEIGHTS.VERIFIED_MULTIPLIER
+    : AIRDROP_WEIGHTS.UNVERIFIED_MULTIPLIER;
+  const total = Math.max(AIRDROP_WEIGHTS.MIN_ALLOCATION, Math.floor(rawScore * multiplier));
+
+  return { pphPerHour, multiplier, total };
+}
 
 export const BOOST_COSTS = {
   multiTap: 5000,

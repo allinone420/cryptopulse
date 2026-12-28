@@ -1,6 +1,7 @@
 import {
   AIRDROP_WEIGHTS,
   BOOST_COSTS,
+  calculateAirdropAllocation,
   DAILY_CIPHER_REWARD,
   DAILY_COMBO_REWARD,
   ENERGY_REFILL_RATE,
@@ -1359,25 +1360,29 @@ async function handleAdminSaveSettings(request: Request, env: Env, cors: Record<
 async function handleAdminCalculateScores(request: Request, env: Env, cors: Record<string, string>): Promise<Response> {
   const admin = await requireAdmin(request, env);
   if (!admin) return jsonResponse({ error: 'Unauthorized' }, 401, cors);
-  const all = await env.DB.prepare('SELECT uid, total_coins, referral_count, mine_cards_json FROM users').all<{
+  const all = await env.DB.prepare(
+    `SELECT uid, coins, passive_income_rate, referral_count, completed_tasks_json, daily_streak, is_verified FROM users`
+  ).all<{
     uid: string;
-    total_coins: number;
+    coins: number;
+    passive_income_rate: number;
     referral_count: number;
-    mine_cards_json: string;
+    completed_tasks_json: string;
+    daily_streak: number;
+    is_verified: number;
   }>();
   const rows = all.results || [];
   const statements = rows.map((u) => {
-    const cards = safeJsonParse<Record<string, number>>(u.mine_cards_json, {});
-    const pph = Object.entries(cards).reduce((acc, [cardId, lvl]) => {
-      const card = MINE_CARDS_MAP[cardId];
-      return card && lvl > 0 ? acc + getCardTotalProfit(card.baseProfit, lvl) : acc;
-    }, 0);
-    const score = Math.floor(
-      (Number(u.total_coins) || 0) * AIRDROP_WEIGHTS.COINS +
-      pph * AIRDROP_WEIGHTS.PROFIT_PER_HOUR +
-      (Number(u.referral_count) || 0) * AIRDROP_WEIGHTS.REFERRALS
-    );
-    return env.DB.prepare('UPDATE users SET airdrop_score = ? WHERE uid = ?').bind(score, u.uid);
+    const completedTasks = safeJsonParse<string[]>(u.completed_tasks_json, []);
+    const { total } = calculateAirdropAllocation({
+      coins: Number(u.coins) || 0,
+      passiveIncomeRate: Number(u.passive_income_rate) || 0,
+      referralCount: Number(u.referral_count) || 0,
+      completedTasksCount: Array.isArray(completedTasks) ? completedTasks.length : 0,
+      dailyStreak: Number(u.daily_streak) || 0,
+      isVerified: !!u.is_verified
+    });
+    return env.DB.prepare('UPDATE users SET airdrop_score = ? WHERE uid = ?').bind(total, u.uid);
   });
 
   // D1 batches work cleanly in chunks of 100
@@ -1385,6 +1390,131 @@ async function handleAdminCalculateScores(request: Request, env: Env, cors: Reco
     await env.DB.batch(statements.slice(i, i + 100));
   }
   return jsonResponse({ ok: true, processed: rows.length }, 200, cors);
+}
+
+function csvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  // Prevent CSV formula injection in Excel / Google Sheets
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+async function handleAdminExportAirdrop(request: Request, env: Env, cors: Record<string, string>, url: URL): Promise<Response> {
+  const admin = await requireAdmin(request, env);
+  if (!admin) return jsonResponse({ error: 'Unauthorized' }, 401, cors);
+  const verifiedOnly = url.searchParams.get('verifiedOnly') === '1';
+
+  const query = verifiedOnly
+    ? `SELECT uid, telegram_id, username, wallet_address, ton_wallet, is_verified, status, coins, passive_income_rate, referral_count, completed_tasks_json, daily_streak, verification_tx_hash
+       FROM users WHERE status != 'banned' AND is_verified = 1`
+    : `SELECT uid, telegram_id, username, wallet_address, ton_wallet, is_verified, status, coins, passive_income_rate, referral_count, completed_tasks_json, daily_streak, verification_tx_hash
+       FROM users WHERE status != 'banned'`;
+
+  const result = await env.DB.prepare(query).all<{
+    uid: string;
+    telegram_id: number;
+    username: string;
+    wallet_address: string | null;
+    ton_wallet: string | null;
+    is_verified: number;
+    status: string;
+    coins: number;
+    passive_income_rate: number;
+    referral_count: number;
+    completed_tasks_json: string;
+    daily_streak: number;
+    verification_tx_hash: string | null;
+  }>();
+
+  const computed = (result.results || []).map((u) => {
+    const completedTasks = safeJsonParse<string[]>(u.completed_tasks_json, []);
+    const tasksCount = Array.isArray(completedTasks) ? completedTasks.length : 0;
+    const isVerified = !!u.is_verified;
+    const { pphPerHour, multiplier, total } = calculateAirdropAllocation({
+      coins: Number(u.coins) || 0,
+      passiveIncomeRate: Number(u.passive_income_rate) || 0,
+      referralCount: Number(u.referral_count) || 0,
+      completedTasksCount: tasksCount,
+      dailyStreak: Number(u.daily_streak) || 0,
+      isVerified
+    });
+    return {
+      uid: u.uid,
+      telegramId: u.telegram_id,
+      username: u.username,
+      walletAddress: u.wallet_address || u.ton_wallet || '',
+      isVerified,
+      status: u.status,
+      coins: Math.floor(Number(u.coins) || 0),
+      pphPerHour,
+      referrals: Number(u.referral_count) || 0,
+      tasksCount,
+      dailyStreak: Number(u.daily_streak) || 0,
+      multiplier,
+      allocationSato: total,
+      txHash: u.verification_tx_hash || ''
+    };
+  });
+
+  computed.sort((a, b) => b.allocationSato - a.allocationSato);
+
+  const header = [
+    'Rank',
+    'UID',
+    'TelegramID',
+    'Username',
+    'WalletAddress',
+    'Verified',
+    'Status',
+    'Coins',
+    'ProfitPerHour',
+    'Referrals',
+    'TasksCompleted',
+    'DailyStreak',
+    'Multiplier',
+    'AllocationSATO',
+    'VerificationTxHash'
+  ].join(',');
+
+  const lines = computed.map((row, idx) =>
+    [
+      idx + 1,
+      row.uid,
+      row.telegramId,
+      row.username,
+      row.walletAddress,
+      row.isVerified ? 'YES' : 'NO',
+      row.status,
+      row.coins,
+      row.pphPerHour,
+      row.referrals,
+      row.tasksCount,
+      row.dailyStreak,
+      `${row.multiplier}x`,
+      row.allocationSato,
+      row.txHash
+    ]
+      .map(csvCell)
+      .join(',')
+  );
+
+  const dateTag = new Date().toISOString().slice(0, 10);
+  const filename = verifiedOnly
+    ? `satocryp-airdrop-verified-${dateTag}.csv`
+    : `satocryp-airdrop-all-${dateTag}.csv`;
+
+  return new Response([header, ...lines].join('\r\n'), {
+    status: 200,
+    headers: {
+      ...cors,
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store'
+    }
+  });
 }
 
 async function handleAdminImportUsers(request: Request, env: Env, cors: Record<string, string>): Promise<Response> {
@@ -1519,6 +1649,7 @@ export default {
       if (method === 'GET' && path === '/api/admin/users/search') return handleAdminSearch(request, env, cors);
       if (method === 'PUT' && path === '/api/admin/settings') return handleAdminSaveSettings(request, env, cors);
       if (method === 'POST' && path === '/api/admin/calculate-scores') return handleAdminCalculateScores(request, env, cors);
+      if (method === 'GET' && path === '/api/admin/export-airdrop') return handleAdminExportAirdrop(request, env, cors, url);
       if (method === 'POST' && path === '/api/admin/import-users') return handleAdminImportUsers(request, env, cors);
       if (method === 'POST' && path === '/api/admin/telegram/set-webhook') {
         return handleAdminSetTelegramWebhook(request, env, cors, url.origin);
