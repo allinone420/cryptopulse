@@ -7,7 +7,7 @@ import { TASKS, DAILY_REWARD_BASE, DAILY_REWARD_STEP, getDailyStreakReward, COIN
 import { fireConfetti, clearConfetti } from './lib/confetti';
 import WebApp from '@twa-dev/sdk';
 import { hapticFeedback, hapticNotification } from './lib/telegram';
-import { TonConnectButton, useTonConnectUI, useTonWallet } from '@tonconnect/ui-react';
+import { useTonConnectUI, useTonWallet } from '@tonconnect/ui-react';
 import { LeaderboardEntry, AdTask } from './types/game';
 import AdminPanel from './components/AdminPanel';
 import TokenLaunchHub from './components/TokenLaunchHub';

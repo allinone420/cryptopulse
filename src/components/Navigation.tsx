@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { Coins, Zap, Trophy, Users, CheckCircle2, Wallet, RefreshCw, Settings, Pickaxe } from 'lucide-react';
-import { TonConnectButton } from '@tonconnect/ui-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Coins, Users, CheckCircle2, Wallet, Pickaxe, ChevronDown, Copy, Check, LogOut } from 'lucide-react';
+import { useTonConnectUI, useTonWallet, toUserFriendlyAddress } from '@tonconnect/ui-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { LEVELS } from '../lib/constants';
+import { showToast } from './Toast';
 
 interface TabProps {
   active: string;
@@ -38,6 +39,158 @@ export const Navigation = ({ active, setActive }: TabProps) => {
   );
 };
 
+const WalletButton = () => {
+  const [tonConnectUI] = useTonConnectUI();
+  const wallet = useTonWallet();
+  const [isOpen, setIsOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const friendlyAddress = wallet?.account?.address
+    ? toUserFriendlyAddress(wallet.account.address, wallet.account.chain === '-3')
+    : '';
+  const shortAddress = friendlyAddress
+    ? `${friendlyAddress.slice(0, 4)}…${friendlyAddress.slice(-4)}`
+    : '';
+
+  useEffect(() => {
+    if (!wallet) setIsOpen(false);
+  }, [wallet]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const handleCopy = async () => {
+    if (!friendlyAddress) return;
+    try {
+      await navigator.clipboard.writeText(friendlyAddress);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = friendlyAddress;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+    setCopied(true);
+    showToast('Wallet address copied!', 'success');
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      setCopied(false);
+      setIsOpen(false);
+    }, 800);
+  };
+
+  const handleDisconnect = async () => {
+    setIsOpen(false);
+    try {
+      await tonConnectUI.disconnect();
+    } catch {
+      showToast('Could not disconnect wallet.', 'error');
+    }
+  };
+
+  if (!wallet) {
+    return (
+      <button
+        type="button"
+        onClick={() => tonConnectUI.openModal()}
+        className="h-9 px-3.5 rounded-full bg-accent-blue hover:bg-accent-blue/90 active:scale-95 transition-all text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-md shadow-accent-blue/20"
+      >
+        <Wallet size={14} />
+        <span>Connect Wallet</span>
+      </button>
+    );
+  }
+
+  return (
+    <div ref={menuRef} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setIsOpen((v) => !v)}
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+        className="h-9 px-3 rounded-full bg-[#1c212b] hover:bg-[#252b36] active:scale-95 transition-all border border-white/10 text-white text-xs font-semibold font-mono flex items-center gap-1.5 whitespace-nowrap shadow-md"
+      >
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+        <span>{shortAddress}</span>
+        <ChevronDown
+          size={14}
+          className={`text-text-secondary transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            role="menu"
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.97 }}
+            transition={{ duration: 0.14 }}
+            className="absolute right-0 top-[calc(100%+8px)] w-48 bg-[#1c212b] border border-white/10 rounded-2xl shadow-2xl shadow-black/60 p-1.5 z-[60]"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={handleCopy}
+              className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-semibold text-white hover:bg-white/10 active:bg-white/15 transition-colors text-left"
+            >
+              {copied ? (
+                <Check size={15} className="text-emerald-400 shrink-0" />
+              ) : (
+                <Copy size={15} className="text-text-secondary shrink-0" />
+              )}
+              <span>{copied ? 'Address copied!' : 'Copy address'}</span>
+            </button>
+
+            <div className="my-1 border-t border-white/5" />
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={handleDisconnect}
+              className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-semibold text-red-400 hover:bg-red-500/10 active:bg-red-500/20 transition-colors text-left"
+            >
+              <LogOut size={15} className="shrink-0" />
+              <span>Disconnect</span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
 export const Header = ({ user }: { user: any; syncing: boolean; setUser: React.Dispatch<React.SetStateAction<any>> }) => {
   const currentLevelInfo = LEVELS.find(l => l.level === (user?.level || 1)) || LEVELS[0];
   
@@ -53,9 +206,7 @@ export const Header = ({ user }: { user: any; syncing: boolean; setUser: React.D
         </div>
       </div>
       
-      <div className="flex items-center gap-2 shrink-0">
-        <TonConnectButton />
-      </div>
+      <WalletButton />
     </header>
   );
 };
