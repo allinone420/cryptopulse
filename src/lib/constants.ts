@@ -32,31 +32,55 @@ export const SATO_ALLOCATION_CONFIG = {
   PPH_PER_1000_WEIGHT: 0.5,
   REFERRAL_BONUS: 50,
   TASK_BONUS: 20,
+  AD_TASK_BONUS: 15,
   STREAK_BONUS: 30,
   VERIFIED_MULTIPLIER: 1.5,
   UNVERIFIED_MULTIPLIER: 0.8,
   MIN_ALLOCATION: 0
 } as const;
 
+export function getAdCompletionsCount(adCompletions?: Record<string, number> | null): number {
+  if (!adCompletions || typeof adCompletions !== 'object') return 0;
+  const stored = Math.max(0, Math.floor(Number(adCompletions._totalCount) || 0));
+  const legacyCount = Object.keys(adCompletions).filter((k) => !k.startsWith('_')).length;
+  return Math.max(stored, legacyCount);
+}
+
 export function calculateSatoAllocation(params: {
   coins?: number;
   passiveIncomeRate?: number;
   referralCount?: number;
   completedTasksCount?: number;
+  adCompletionsCount?: number;
   dailyStreak?: number;
   isVerified?: boolean;
+  verifiedMultiplier?: number;
+  unverifiedMultiplier?: number;
+  adTaskBonus?: number;
 }) {
   const coinsWeight = Math.max(0, Number(params.coins) || 0) * SATO_ALLOCATION_CONFIG.COIN_WEIGHT;
   const pphPerHour = Math.floor(Math.max(0, Number(params.passiveIncomeRate) || 0) * 3600);
   const pphWeight = (pphPerHour / 1000) * SATO_ALLOCATION_CONFIG.PPH_PER_1000_WEIGHT;
   const referralBonus = Math.max(0, Number(params.referralCount) || 0) * SATO_ALLOCATION_CONFIG.REFERRAL_BONUS;
   const taskBonus = Math.max(0, Number(params.completedTasksCount) || 0) * SATO_ALLOCATION_CONFIG.TASK_BONUS;
+  const effectiveAdBonus =
+    Number.isFinite(Number(params.adTaskBonus)) && Number(params.adTaskBonus) >= 0
+      ? Math.floor(Number(params.adTaskBonus))
+      : SATO_ALLOCATION_CONFIG.AD_TASK_BONUS;
+  const adBonus = Math.max(0, Math.floor(Number(params.adCompletionsCount) || 0)) * effectiveAdBonus;
   const streakBonus = Math.max(0, Number(params.dailyStreak) || 0) * SATO_ALLOCATION_CONFIG.STREAK_BONUS;
 
-  const rawScore = coinsWeight + pphWeight + referralBonus + taskBonus + streakBonus;
-  const multiplier = params.isVerified
-    ? SATO_ALLOCATION_CONFIG.VERIFIED_MULTIPLIER
-    : SATO_ALLOCATION_CONFIG.UNVERIFIED_MULTIPLIER;
+  const verifiedMult =
+    Number.isFinite(Number(params.verifiedMultiplier)) && Number(params.verifiedMultiplier) > 0
+      ? Number(params.verifiedMultiplier)
+      : SATO_ALLOCATION_CONFIG.VERIFIED_MULTIPLIER;
+  const unverifiedMult =
+    Number.isFinite(Number(params.unverifiedMultiplier)) && Number(params.unverifiedMultiplier) > 0
+      ? Number(params.unverifiedMultiplier)
+      : SATO_ALLOCATION_CONFIG.UNVERIFIED_MULTIPLIER;
+
+  const rawScore = coinsWeight + pphWeight + referralBonus + taskBonus + adBonus + streakBonus;
+  const multiplier = params.isVerified ? verifiedMult : unverifiedMult;
   const total = Math.max(SATO_ALLOCATION_CONFIG.MIN_ALLOCATION, Math.floor(rawScore * multiplier));
 
   return {
@@ -65,9 +89,13 @@ export function calculateSatoAllocation(params: {
     pphWeight,
     referralBonus,
     taskBonus,
+    adBonus,
     streakBonus,
     rawScore,
     multiplier,
+    verifiedMult,
+    unverifiedMult,
+    adTaskUnitBonus: effectiveAdBonus,
     total
   };
 }
@@ -80,6 +108,7 @@ export const AIRDROP_CONFIG = {
     PPH_PER_1000: SATO_ALLOCATION_CONFIG.PPH_PER_1000_WEIGHT,
     REFERRALS: SATO_ALLOCATION_CONFIG.REFERRAL_BONUS,
     TASKS: SATO_ALLOCATION_CONFIG.TASK_BONUS,
+    AD_TASK: SATO_ALLOCATION_CONFIG.AD_TASK_BONUS,
     STREAK: SATO_ALLOCATION_CONFIG.STREAK_BONUS
   },
   VERIFICATION_FEE_TON: "0.1"

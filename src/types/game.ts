@@ -19,6 +19,9 @@ export interface GlobalSettings {
   dailyComboReward?: number;
   airdropMessage?: string;
   airdropStatus?: 'paused' | 'active' | 'completed';
+  verifiedMultiplier?: number;
+  unverifiedMultiplier?: number;
+  airdropAdBonus?: number;
 }
 
 export interface UserData {

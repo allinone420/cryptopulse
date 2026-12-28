@@ -18,34 +18,58 @@ export const AIRDROP_WEIGHTS = {
   PPH_PER_1000: 0.5,
   REFERRALS: 50,
   TASKS: 20,
+  AD_TASK: 15,
   STREAK: 30,
   VERIFIED_MULTIPLIER: 1.5,
   UNVERIFIED_MULTIPLIER: 0.8,
   MIN_ALLOCATION: 0
 } as const;
 
+export function getAdCompletionsCount(adCompletions?: Record<string, number> | null): number {
+  if (!adCompletions || typeof adCompletions !== 'object') return 0;
+  const stored = Math.max(0, Math.floor(Number(adCompletions._totalCount) || 0));
+  const legacyCount = Object.keys(adCompletions).filter((k) => !k.startsWith('_')).length;
+  return Math.max(stored, legacyCount);
+}
+
 export function calculateAirdropAllocation(params: {
   coins?: number;
   passiveIncomeRate?: number;
   referralCount?: number;
   completedTasksCount?: number;
+  adCompletionsCount?: number;
   dailyStreak?: number;
   isVerified?: boolean;
+  verifiedMultiplier?: number;
+  unverifiedMultiplier?: number;
+  adTaskBonus?: number;
 }) {
   const coinsWeight = Math.max(0, Number(params.coins) || 0) * AIRDROP_WEIGHTS.COINS;
   const pphPerHour = Math.floor(Math.max(0, Number(params.passiveIncomeRate) || 0) * 3600);
   const pphWeight = (pphPerHour / 1000) * AIRDROP_WEIGHTS.PPH_PER_1000;
   const referralBonus = Math.max(0, Number(params.referralCount) || 0) * AIRDROP_WEIGHTS.REFERRALS;
   const taskBonus = Math.max(0, Number(params.completedTasksCount) || 0) * AIRDROP_WEIGHTS.TASKS;
+  const effectiveAdBonus =
+    Number.isFinite(Number(params.adTaskBonus)) && Number(params.adTaskBonus) >= 0
+      ? Math.floor(Number(params.adTaskBonus))
+      : AIRDROP_WEIGHTS.AD_TASK;
+  const adBonus = Math.max(0, Math.floor(Number(params.adCompletionsCount) || 0)) * effectiveAdBonus;
   const streakBonus = Math.max(0, Number(params.dailyStreak) || 0) * AIRDROP_WEIGHTS.STREAK;
 
-  const rawScore = coinsWeight + pphWeight + referralBonus + taskBonus + streakBonus;
-  const multiplier = params.isVerified
-    ? AIRDROP_WEIGHTS.VERIFIED_MULTIPLIER
-    : AIRDROP_WEIGHTS.UNVERIFIED_MULTIPLIER;
+  const verifiedMult =
+    Number.isFinite(Number(params.verifiedMultiplier)) && Number(params.verifiedMultiplier) > 0
+      ? Number(params.verifiedMultiplier)
+      : AIRDROP_WEIGHTS.VERIFIED_MULTIPLIER;
+  const unverifiedMult =
+    Number.isFinite(Number(params.unverifiedMultiplier)) && Number(params.unverifiedMultiplier) > 0
+      ? Number(params.unverifiedMultiplier)
+      : AIRDROP_WEIGHTS.UNVERIFIED_MULTIPLIER;
+
+  const rawScore = coinsWeight + pphWeight + referralBonus + taskBonus + adBonus + streakBonus;
+  const multiplier = params.isVerified ? verifiedMult : unverifiedMult;
   const total = Math.max(AIRDROP_WEIGHTS.MIN_ALLOCATION, Math.floor(rawScore * multiplier));
 
-  return { pphPerHour, multiplier, total };
+  return { pphPerHour, adBonus, multiplier, total };
 }
 
 export const BOOST_COSTS = {

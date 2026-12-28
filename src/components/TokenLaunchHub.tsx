@@ -7,10 +7,11 @@ import {
   ShieldCheck,
   TrendingUp,
   Check,
-  Calendar
+  Calendar,
+  PlayCircle
 } from 'lucide-react';
 import { GlobalSettings, UserData } from '../types/game';
-import { TOKEN_CONFIG, calculateSatoAllocation } from '../lib/constants';
+import { TOKEN_CONFIG, calculateSatoAllocation, getAdCompletionsCount } from '../lib/constants';
 import WebApp from '@twa-dev/sdk';
 
 interface TokenLaunchHubProps {
@@ -60,13 +61,18 @@ export default function TokenLaunchHub({
   };
 
   // Unified Token Allocation Calculation (matches backend /api/admin/calculate-scores)
+  const adsCompletedCount = getAdCompletionsCount(user.adCompletions);
   const allocation = calculateSatoAllocation({
     coins: user.coins || 0,
     passiveIncomeRate: user.passiveIncomeRate || 0,
     referralCount: user.referralCount || 0,
     completedTasksCount: user.completedTasks?.length || 0,
+    adCompletionsCount: adsCompletedCount,
     dailyStreak: user.dailyStreak || 0,
-    isVerified: !!user.isVerified
+    isVerified: !!user.isVerified,
+    verifiedMultiplier: settings?.verifiedMultiplier,
+    unverifiedMultiplier: settings?.unverifiedMultiplier,
+    adTaskBonus: settings?.airdropAdBonus
   });
 
   // Live Admin-Controlled Airdrop Status & Notice
@@ -95,7 +101,7 @@ export default function TokenLaunchHub({
 
   const airdropNotice =
     settings?.airdropMessage?.trim() ||
-    'Airdrop eligibility depends on total coins, passive profit, referrals, tasks, and daily streaks. Verify your wallet to unlock the 1.5x multiplier.';
+    `Airdrop eligibility depends on total coins, passive profit, referrals, tasks, Watch & Earn, and daily streaks. Verified wallets receive a ${allocation.verifiedMult}x multiplier (vs ${allocation.unverifiedMult}x unverified).`;
 
   return (
     <div className="flex flex-col gap-5 w-full pb-6 pt-2">
@@ -205,12 +211,14 @@ export default function TokenLaunchHub({
                 <ShieldCheck size={18} className="shrink-0" />
                 <div className="text-left">
                   <p className="text-xs font-bold leading-tight">
-                    {user.isVerified ? 'Sybil Verified: 1.5x Booster Applied' : 'Unverified: 0.8x Baseline Rate'}
+                    {user.isVerified
+                      ? `Sybil Verified: ${allocation.verifiedMult}x Multiplier Applied`
+                      : `Unverified: ${allocation.unverifiedMult}x Rate · Verified: ${allocation.verifiedMult}x`}
                   </p>
                   <p className="text-[10px] opacity-80">
                     {user.isVerified
-                      ? 'Your account is cleared for full TGE airdrop eligibility.'
-                      : 'Complete 0.1 GRAM verification to unlock the +50% bonus.'}
+                      ? `Your account is cleared for the full ${allocation.verifiedMult}x TGE multiplier.`
+                      : `Complete 0.1 GRAM verification to upgrade from ${allocation.unverifiedMult}x to ${allocation.verifiedMult}x.`}
                   </p>
                 </div>
               </div>
@@ -255,6 +263,14 @@ export default function TokenLaunchHub({
                   <span>Referrals ({user.referralCount || 0} miners invited)</span>
                 </div>
                 <span className="font-bold text-white font-mono">+{allocation.referralBonus.toLocaleString()} $SATO</span>
+              </div>
+
+              <div className="py-2.5 flex justify-between items-center">
+                <div className="flex items-center gap-2 text-text-secondary">
+                  <PlayCircle size={14} className="text-sky-400 shrink-0" />
+                  <span>Watch & Earn ({adsCompletedCount} daily ads · +{allocation.adTaskUnitBonus}/ad)</span>
+                </div>
+                <span className="font-bold text-white font-mono">+{allocation.adBonus.toLocaleString()} $SATO</span>
               </div>
 
               <div className="py-2.5 flex justify-between items-center">

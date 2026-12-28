@@ -73,6 +73,9 @@ export default function AdminPanel() {
     'Airdrop eligibility depends on total coins, passive profit, and referrals. Verify your wallet to be eligible.'
   );
   const [airdropStatus, setAirdropStatus] = useState<'paused' | 'active' | 'completed'>('paused');
+  const [verifiedMultiplier, setVerifiedMultiplier] = useState(1.5);
+  const [unverifiedMultiplier, setUnverifiedMultiplier] = useState(0.8);
+  const [airdropAdBonus, setAirdropAdBonus] = useState(15);
   const [calculatingScores, setCalculatingScores] = useState(false);
   const [settingWebhook, setSettingWebhook] = useState(false);
   const [tgBotConfigured, setTgBotConfigured] = useState(false);
@@ -151,7 +154,10 @@ export default function AdminPanel() {
           dailyComboCards: parsedComboCards,
           dailyComboReward,
           airdropMessage,
-          airdropStatus
+          airdropStatus,
+          verifiedMultiplier,
+          unverifiedMultiplier,
+          airdropAdBonus
         }
       });
       showToast('Settings saved successfully!');
@@ -318,6 +324,9 @@ export default function AdminPanel() {
       setDailyComboReward(s.dailyComboReward ?? 5000000);
       if (s.airdropMessage) setAirdropMessage(s.airdropMessage);
       if (s.airdropStatus) setAirdropStatus(s.airdropStatus);
+      if (s.verifiedMultiplier !== undefined) setVerifiedMultiplier(Number(s.verifiedMultiplier) || 1.5);
+      if (s.unverifiedMultiplier !== undefined) setUnverifiedMultiplier(Number(s.unverifiedMultiplier) || 0.8);
+      if (s.airdropAdBonus !== undefined) setAirdropAdBonus(Math.max(0, Math.floor(Number(s.airdropAdBonus))));
 
       setTotalUsers(res.stats?.totalUsers || 0);
       setActiveUsers(res.stats?.activeUsers || 0);
@@ -1131,6 +1140,42 @@ export default function AdminPanel() {
               className="w-full bg-[#0d1118] border border-white/10 px-3 py-2 rounded-xl text-xs text-white outline-none focus:border-accent-gold resize-none"
             />
           </Field>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/[0.06]">
+            <Field label="Verified Multiplier (x)">
+              <input
+                type="number"
+                step="0.1"
+                min="0.1"
+                max="10"
+                value={verifiedMultiplier}
+                onChange={(e) => setVerifiedMultiplier(Number(e.target.value))}
+                className="w-full bg-[#0d1118] border border-white/10 px-3 py-2.5 rounded-xl text-sm font-semibold text-emerald-400 outline-none focus:border-accent-gold"
+              />
+            </Field>
+            <Field label="Unverified Multiplier (x)">
+              <input
+                type="number"
+                step="0.1"
+                min="0.1"
+                max="10"
+                value={unverifiedMultiplier}
+                onChange={(e) => setUnverifiedMultiplier(Number(e.target.value))}
+                className="w-full bg-[#0d1118] border border-white/10 px-3 py-2.5 rounded-xl text-sm font-semibold text-amber-300 outline-none focus:border-accent-gold"
+              />
+            </Field>
+            <Field label="Watch & Earn Bonus ($SATO/ad)">
+              <input
+                type="number"
+                step="1"
+                min="0"
+                max="10000"
+                value={airdropAdBonus}
+                onChange={(e) => setAirdropAdBonus(Number(e.target.value))}
+                className="w-full bg-[#0d1118] border border-white/10 px-3 py-2.5 rounded-xl text-sm font-semibold text-white outline-none focus:border-accent-gold"
+              />
+            </Field>
+          </div>
         </section>
 
         {/* Daily Cipher & Combo */}

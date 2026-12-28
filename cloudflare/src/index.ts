@@ -5,6 +5,7 @@ import {
   DAILY_CIPHER_REWARD,
   DAILY_COMBO_REWARD,
   ENERGY_REFILL_RATE,
+  getAdCompletionsCount,
   INITIAL_ENERGY,
   LEVELS,
   MAX_CARD_LEVEL,
@@ -159,7 +160,24 @@ function mapUserRow(row: DbUserRow) {
   };
 }
 
-function mapSettingsRow(row: DbSettingsRow | null, hasBotToken: boolean, includeAdminMeta: boolean = false) {
+interface AirdropConfigMeta {
+  verifiedMultiplier: number;
+  unverifiedMultiplier: number;
+  airdropAdBonus: number;
+}
+
+const DEFAULT_AIRDROP_CONFIG: AirdropConfigMeta = {
+  verifiedMultiplier: AIRDROP_WEIGHTS.VERIFIED_MULTIPLIER,
+  unverifiedMultiplier: AIRDROP_WEIGHTS.UNVERIFIED_MULTIPLIER,
+  airdropAdBonus: AIRDROP_WEIGHTS.AD_TASK
+};
+
+function mapSettingsRow(
+  row: DbSettingsRow | null,
+  hasBotToken: boolean,
+  includeAdminMeta: boolean = false,
+  airdropConfig: AirdropConfigMeta = DEFAULT_AIRDROP_CONFIG
+) {
   const base: any = {
     referrerReward: row ? Number(row.referrer_reward) : REFERRAL_REWARD_REFERRER,
     refereeReward: row ? Number(row.referee_reward) : REFERRAL_REWARD_REFEREE,
@@ -169,8 +187,11 @@ function mapSettingsRow(row: DbSettingsRow | null, hasBotToken: boolean, include
     tgChannelId: row?.tg_channel_id || '@SatoCryp',
     dailyCipherReward: row ? Number(row.daily_cipher_reward) : DAILY_CIPHER_REWARD,
     dailyComboReward: row ? Number(row.daily_combo_reward) : DAILY_COMBO_REWARD,
-    airdropMessage: row?.airdrop_message || 'Airdrop eligibility depends on total coins, passive profit, and referrals. Verify your wallet to be eligible.',
+    airdropMessage: row?.airdrop_message || 'Airdrop eligibility depends on total coins, passive profit, referrals, tasks, Watch & Earn, and daily streaks. Verify your wallet to unlock the higher multiplier.',
     airdropStatus: row?.airdrop_status || 'paused',
+    verifiedMultiplier: airdropConfig.verifiedMultiplier,
+    unverifiedMultiplier: airdropConfig.unverifiedMultiplier,
+    airdropAdBonus: airdropConfig.airdropAdBonus,
     tgBotConfigured: hasBotToken
   };
   if (includeAdminMeta) {
@@ -234,6 +255,31 @@ async function getBearerAuth(request: Request, env: Env): Promise<JwtPayload | n
 
 async function getSettingsRow(env: Env): Promise<DbSettingsRow | null> {
   return env.DB.prepare('SELECT * FROM settings WHERE id = ?').bind('global').first<DbSettingsRow>();
+}
+
+function sanitizeMultiplier(raw: unknown, fallback: number): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  return Math.round(Math.min(10, Math.max(0.1, num)) * 100) / 100;
+}
+
+function sanitizeAdBonus(raw: unknown, fallback: number): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) return fallback;
+  return Math.min(10000, Math.floor(num));
+}
+
+async function getAirdropConfig(env: Env): Promise<AirdropConfigMeta> {
+  const row = await env.DB.prepare('SELECT airdrop_message FROM settings WHERE id = ?')
+    .bind('airdrop_config')
+    .first<{ airdrop_message: string }>();
+  if (!row?.airdrop_message) return DEFAULT_AIRDROP_CONFIG;
+  const parsed = safeJsonParse<Partial<AirdropConfigMeta>>(row.airdrop_message, {});
+  return {
+    verifiedMultiplier: sanitizeMultiplier(parsed.verifiedMultiplier, DEFAULT_AIRDROP_CONFIG.verifiedMultiplier),
+    unverifiedMultiplier: sanitizeMultiplier(parsed.unverifiedMultiplier, DEFAULT_AIRDROP_CONFIG.unverifiedMultiplier),
+    airdropAdBonus: sanitizeAdBonus(parsed.airdropAdBonus, DEFAULT_AIRDROP_CONFIG.airdropAdBonus)
+  };
 }
 
 function computeOfflineProgress(user: ReturnType<typeof mapUserRow>, now: number, tzOffsetMinutes: number = 0) {
@@ -329,8 +375,11 @@ async function handleTelegramAuth(request: Request, env: Env, cors: Record<strin
     return jsonResponse({ error: 'Valid Telegram initData is required to sign in.' }, 401, cors);
   }
 
-  const settingsRow = await getSettingsRow(env);
-  const settings = mapSettingsRow(settingsRow, !!env.TG_BOT_TOKEN);
+  const [settingsRow, airdropConfig] = await Promise.all([
+    getSettingsRow(env),
+    getAirdropConfig(env)
+  ]);
+  const settings = mapSettingsRow(settingsRow, !!env.TG_BOT_TOKEN, false, airdropConfig);
 
   let row = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(uid).first<DbUserRow>();
 
@@ -824,7 +873,12 @@ async function handleAdReward(request: Request, env: Env, cors: Record<string, s
   }
 
   const reward = Math.max(0, Math.min(500000, Math.floor(Number(adTask.reward) || 0)));
-  const nextCompletions = { ...(prev.adCompletions || {}), [adId]: now };
+  const prevTotalAds = getAdCompletionsCount(prev.adCompletions);
+  const nextCompletions = {
+    ...(prev.adCompletions || {}),
+    [adId]: now,
+    _totalCount: prevTotalAds + 1
+  };
 
   await env.DB.prepare(
     'UPDATE users SET coins = coins + ?, total_coins = total_coins + ?, last_ad_view = ?, ad_completions_json = ?, last_active = ?, last_sync = ? WHERE uid = ?'
@@ -1247,8 +1301,9 @@ async function handleAdminStats(request: Request, env: Env, cors: Record<string,
   if (!admin) return jsonResponse({ error: 'Unauthorized' }, 401, cors);
 
   const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
-  const [settingsRow, agg, topUsers] = await Promise.all([
+  const [settingsRow, airdropConfig, agg, topUsers] = await Promise.all([
     getSettingsRow(env),
+    getAirdropConfig(env),
     env.DB.prepare(
       `SELECT
         COUNT(*) as totalUsers,
@@ -1273,7 +1328,7 @@ async function handleAdminStats(request: Request, env: Env, cors: Record<string,
         totalReferrals: Number(agg?.totalReferrals) || 0
       },
       users: (topUsers.results || []).map(mapUserRow),
-      settings: mapSettingsRow(settingsRow, !!env.TG_BOT_TOKEN, true)
+      settings: mapSettingsRow(settingsRow, !!env.TG_BOT_TOKEN, true, airdropConfig)
     },
     200,
     cors
@@ -1353,34 +1408,63 @@ async function handleAdminSaveSettings(request: Request, env: Env, cors: Record<
     )
     .run();
 
+  const airdropConfig: AirdropConfigMeta = {
+    verifiedMultiplier: sanitizeMultiplier(body.verifiedMultiplier, DEFAULT_AIRDROP_CONFIG.verifiedMultiplier),
+    unverifiedMultiplier: sanitizeMultiplier(body.unverifiedMultiplier, DEFAULT_AIRDROP_CONFIG.unverifiedMultiplier),
+    airdropAdBonus: sanitizeAdBonus(body.airdropAdBonus, DEFAULT_AIRDROP_CONFIG.airdropAdBonus)
+  };
+  await env.DB.prepare(
+    `INSERT INTO settings (
+      id, referrer_reward, referee_reward, passive_commission, ads_enabled,
+      ad_tasks_json, tg_channel_id, daily_cipher_word, daily_cipher_reward,
+      daily_combo_cards_json, daily_combo_reward, airdrop_message, airdrop_status,
+      updated_at, updated_by
+    ) VALUES ('airdrop_config', 0, 0, 0, 0, '[]', '', '', 0, '[]', 0, ?, 'config', ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      airdrop_message = excluded.airdrop_message,
+      updated_at = excluded.updated_at,
+      updated_by = excluded.updated_by`
+  )
+    .bind(JSON.stringify(airdropConfig), now, admin.email || 'Admin')
+    .run();
+
   const updated = await getSettingsRow(env);
-  return jsonResponse({ ok: true, settings: mapSettingsRow(updated, !!env.TG_BOT_TOKEN, true) }, 200, cors);
+  return jsonResponse({ ok: true, settings: mapSettingsRow(updated, !!env.TG_BOT_TOKEN, true, airdropConfig) }, 200, cors);
 }
 
 async function handleAdminCalculateScores(request: Request, env: Env, cors: Record<string, string>): Promise<Response> {
   const admin = await requireAdmin(request, env);
   if (!admin) return jsonResponse({ error: 'Unauthorized' }, 401, cors);
-  const all = await env.DB.prepare(
-    `SELECT uid, coins, passive_income_rate, referral_count, completed_tasks_json, daily_streak, is_verified FROM users`
-  ).all<{
-    uid: string;
-    coins: number;
-    passive_income_rate: number;
-    referral_count: number;
-    completed_tasks_json: string;
-    daily_streak: number;
-    is_verified: number;
-  }>();
+  const [airdropConfig, all] = await Promise.all([
+    getAirdropConfig(env),
+    env.DB.prepare(
+      `SELECT uid, coins, passive_income_rate, referral_count, completed_tasks_json, ad_completions_json, daily_streak, is_verified FROM users`
+    ).all<{
+      uid: string;
+      coins: number;
+      passive_income_rate: number;
+      referral_count: number;
+      completed_tasks_json: string;
+      ad_completions_json: string;
+      daily_streak: number;
+      is_verified: number;
+    }>()
+  ]);
   const rows = all.results || [];
   const statements = rows.map((u) => {
     const completedTasks = safeJsonParse<string[]>(u.completed_tasks_json, []);
+    const adCompletions = safeJsonParse<Record<string, number>>(u.ad_completions_json, {});
     const { total } = calculateAirdropAllocation({
       coins: Number(u.coins) || 0,
       passiveIncomeRate: Number(u.passive_income_rate) || 0,
       referralCount: Number(u.referral_count) || 0,
       completedTasksCount: Array.isArray(completedTasks) ? completedTasks.length : 0,
+      adCompletionsCount: getAdCompletionsCount(adCompletions),
       dailyStreak: Number(u.daily_streak) || 0,
-      isVerified: !!u.is_verified
+      isVerified: !!u.is_verified,
+      verifiedMultiplier: airdropConfig.verifiedMultiplier,
+      unverifiedMultiplier: airdropConfig.unverifiedMultiplier,
+      adTaskBonus: airdropConfig.airdropAdBonus
     });
     return env.DB.prepare('UPDATE users SET airdrop_score = ? WHERE uid = ?').bind(total, u.uid);
   });
@@ -1408,38 +1492,48 @@ async function handleAdminExportAirdrop(request: Request, env: Env, cors: Record
   const verifiedOnly = url.searchParams.get('verifiedOnly') === '1';
 
   const query = verifiedOnly
-    ? `SELECT uid, telegram_id, username, wallet_address, ton_wallet, is_verified, status, coins, passive_income_rate, referral_count, completed_tasks_json, daily_streak, verification_tx_hash
+    ? `SELECT uid, telegram_id, username, wallet_address, ton_wallet, is_verified, status, coins, passive_income_rate, referral_count, completed_tasks_json, ad_completions_json, daily_streak, verification_tx_hash
        FROM users WHERE status != 'banned' AND is_verified = 1`
-    : `SELECT uid, telegram_id, username, wallet_address, ton_wallet, is_verified, status, coins, passive_income_rate, referral_count, completed_tasks_json, daily_streak, verification_tx_hash
+    : `SELECT uid, telegram_id, username, wallet_address, ton_wallet, is_verified, status, coins, passive_income_rate, referral_count, completed_tasks_json, ad_completions_json, daily_streak, verification_tx_hash
        FROM users WHERE status != 'banned'`;
 
-  const result = await env.DB.prepare(query).all<{
-    uid: string;
-    telegram_id: number;
-    username: string;
-    wallet_address: string | null;
-    ton_wallet: string | null;
-    is_verified: number;
-    status: string;
-    coins: number;
-    passive_income_rate: number;
-    referral_count: number;
-    completed_tasks_json: string;
-    daily_streak: number;
-    verification_tx_hash: string | null;
-  }>();
+  const [airdropConfig, result] = await Promise.all([
+    getAirdropConfig(env),
+    env.DB.prepare(query).all<{
+      uid: string;
+      telegram_id: number;
+      username: string;
+      wallet_address: string | null;
+      ton_wallet: string | null;
+      is_verified: number;
+      status: string;
+      coins: number;
+      passive_income_rate: number;
+      referral_count: number;
+      completed_tasks_json: string;
+      ad_completions_json: string;
+      daily_streak: number;
+      verification_tx_hash: string | null;
+    }>()
+  ]);
 
   const computed = (result.results || []).map((u) => {
     const completedTasks = safeJsonParse<string[]>(u.completed_tasks_json, []);
     const tasksCount = Array.isArray(completedTasks) ? completedTasks.length : 0;
+    const adCompletions = safeJsonParse<Record<string, number>>(u.ad_completions_json, {});
+    const adsCount = getAdCompletionsCount(adCompletions);
     const isVerified = !!u.is_verified;
     const { pphPerHour, multiplier, total } = calculateAirdropAllocation({
       coins: Number(u.coins) || 0,
       passiveIncomeRate: Number(u.passive_income_rate) || 0,
       referralCount: Number(u.referral_count) || 0,
       completedTasksCount: tasksCount,
+      adCompletionsCount: adsCount,
       dailyStreak: Number(u.daily_streak) || 0,
-      isVerified
+      isVerified,
+      verifiedMultiplier: airdropConfig.verifiedMultiplier,
+      unverifiedMultiplier: airdropConfig.unverifiedMultiplier,
+      adTaskBonus: airdropConfig.airdropAdBonus
     });
     return {
       uid: u.uid,
@@ -1452,6 +1546,7 @@ async function handleAdminExportAirdrop(request: Request, env: Env, cors: Record
       pphPerHour,
       referrals: Number(u.referral_count) || 0,
       tasksCount,
+      adsCount,
       dailyStreak: Number(u.daily_streak) || 0,
       multiplier,
       allocationSato: total,
@@ -1473,6 +1568,7 @@ async function handleAdminExportAirdrop(request: Request, env: Env, cors: Record
     'ProfitPerHour',
     'Referrals',
     'TasksCompleted',
+    'WatchAndEarnAds',
     'DailyStreak',
     'Multiplier',
     'AllocationSATO',
@@ -1492,6 +1588,7 @@ async function handleAdminExportAirdrop(request: Request, env: Env, cors: Record
       row.pphPerHour,
       row.referrals,
       row.tasksCount,
+      row.adsCount,
       row.dailyStreak,
       `${row.multiplier}x`,
       row.allocationSato,
@@ -1618,8 +1715,11 @@ export default {
       if (method === 'POST' && path === '/api/auth/telegram') return handleTelegramAuth(request, env, cors);
       if (method === 'GET' && path === '/api/leaderboard') return handleLeaderboard(env, cors);
       if (method === 'GET' && path === '/api/settings') {
-        const settingsRow = await getSettingsRow(env);
-        return jsonResponse({ settings: mapSettingsRow(settingsRow, !!env.TG_BOT_TOKEN) }, 200, cors, {
+        const [settingsRow, airdropConfig] = await Promise.all([
+          getSettingsRow(env),
+          getAirdropConfig(env)
+        ]);
+        return jsonResponse({ settings: mapSettingsRow(settingsRow, !!env.TG_BOT_TOKEN, false, airdropConfig) }, 200, cors, {
           'Cache-Control': 'public, max-age=120, s-maxage=120'
         });
       }
@@ -1628,8 +1728,11 @@ export default {
       if (method === 'GET' && path === '/api/me') {
         const ctx = await requireUser(request, env);
         if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401, cors);
-        const settingsRow = await getSettingsRow(env);
-        return jsonResponse({ user: mapUserRow(ctx.row), settings: mapSettingsRow(settingsRow, !!env.TG_BOT_TOKEN) }, 200, cors);
+        const [settingsRow, airdropConfig] = await Promise.all([
+          getSettingsRow(env),
+          getAirdropConfig(env)
+        ]);
+        return jsonResponse({ user: mapUserRow(ctx.row), settings: mapSettingsRow(settingsRow, !!env.TG_BOT_TOKEN, false, airdropConfig) }, 200, cors);
       }
       if (method === 'POST' && path === '/api/sync') return handleSync(request, env, cors);
       if (method === 'POST' && path === '/api/action/level-up') return handleLevelUp(request, env, cors);
