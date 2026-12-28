@@ -1176,83 +1176,6 @@ async function handleAdminSetTelegramWebhook(
   return jsonResponse({ ok: true, webhookUrl, welcomeBanner: 'welcome-banner.jpg?v=2', version: '2026-12-27' }, 200, cors);
 }
 
-async function handleStaking(
-  action: 'stake' | 'claim-yield' | 'unstake' | 'claim-airdrop',
-  request: Request,
-  env: Env,
-  cors: Record<string, string>
-): Promise<Response> {
-  const ctx = await requireUser(request, env);
-  if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401, cors);
-  const prev = mapUserRow(ctx.row);
-  if (prev.status === 'banned') return jsonResponse({ error: 'Account banned' }, 403, cors);
-  const body = await readJsonBody<any>(request);
-  const now = Date.now();
-
-  if (action === 'claim-airdrop') {
-    if (!prev.isVerified) return jsonResponse({ error: 'Please verify your wallet before claiming.' }, 400, cors);
-    const amount = Math.floor(Number(body.amount));
-    if (!Number.isFinite(amount) || amount <= 0) return jsonResponse({ error: 'Invalid claim amount' }, 400, cors);
-    const nextClaimed = (prev.claimedTokens || 0) + amount;
-    await env.DB.prepare('UPDATE users SET claimed_tokens = ?, last_sync = ? WHERE uid = ?')
-      .bind(nextClaimed, now, prev.uid)
-      .run();
-    const updatedRow = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(prev.uid).first<DbUserRow>();
-    return jsonResponse({ user: updatedRow ? mapUserRow(updatedRow) : prev }, 200, cors);
-  }
-
-  const poolId = String(body.poolId || '').trim();
-  if (!poolId) return jsonResponse({ error: 'Invalid poolId' }, 400, cors);
-  const positions = { ...(prev.stakedPositions || {}) };
-
-  if (action === 'stake') {
-    const cleanAmount = Math.floor(Number(body.amount));
-    const durationDays = Math.min(365, Math.max(1, Math.floor(Number(body.durationDays) || 7)));
-    const apy = Math.min(200, Math.max(1, Number(body.apy) || 18));
-    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) return jsonResponse({ error: 'Invalid staking amount' }, 400, cors);
-    const existing = positions[poolId];
-    positions[poolId] = {
-      poolId,
-      amount: (existing?.amount || 0) + cleanAmount,
-      stakedAt: now,
-      durationDays,
-      apy,
-      claimedYield: existing?.claimedYield || 0
-    };
-    await env.DB.prepare('UPDATE users SET staked_positions_json = ?, last_sync = ? WHERE uid = ?')
-      .bind(JSON.stringify(positions), now, prev.uid)
-      .run();
-    const updatedRow = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(prev.uid).first<DbUserRow>();
-    return jsonResponse({ user: updatedRow ? mapUserRow(updatedRow) : prev }, 200, cors);
-  }
-
-  const position = positions[poolId];
-  if (!position) return jsonResponse({ error: 'Staking position not found' }, 404, cors);
-  const maxElapsedMs = 365 * 24 * 3600 * 1000;
-  const elapsedMs = Math.min(maxElapsedMs, Math.max(0, now - (position.stakedAt || now)));
-  const accrued = Math.max(0, Math.floor(position.amount * (position.apy / 100) * (elapsedMs / maxElapsedMs)));
-
-  if (action === 'claim-yield') {
-    if (accrued <= 0) return jsonResponse({ error: 'Yield is accumulating, check back soon!' }, 400, cors);
-    positions[poolId] = { ...position, stakedAt: now, claimedYield: (position.claimedYield || 0) + accrued };
-    await env.DB.prepare(
-      'UPDATE users SET coins = coins + ?, total_coins = total_coins + ?, staked_positions_json = ?, last_sync = ? WHERE uid = ?'
-    )
-      .bind(accrued, accrued, JSON.stringify(positions), now, prev.uid)
-      .run();
-  } else {
-    delete positions[poolId];
-    await env.DB.prepare(
-      'UPDATE users SET coins = coins + ?, total_coins = total_coins + ?, staked_positions_json = ?, last_sync = ? WHERE uid = ?'
-    )
-      .bind(accrued, accrued, JSON.stringify(positions), now, prev.uid)
-      .run();
-  }
-
-  const updatedRow = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(prev.uid).first<DbUserRow>();
-  return jsonResponse({ amount: accrued, user: updatedRow ? mapUserRow(updatedRow) : prev }, 200, cors);
-}
-
 async function handleLeaderboard(env: Env, cors: Record<string, string>): Promise<Response> {
   const result = await env.DB.prepare(
     `SELECT uid, username, coins, level FROM users WHERE status != 'banned' ORDER BY coins DESC LIMIT 50`
@@ -1588,10 +1511,6 @@ export default {
       if (method === 'POST' && path === '/api/action/task') return handleTask(request, env, cors);
       if (method === 'POST' && path === '/api/action/ad') return handleAdReward(request, env, cors);
       if (method === 'POST' && path === '/api/action/verify-wallet') return handleVerifyWallet(request, env, cors);
-      if (method === 'POST' && path === '/api/action/stake') return handleStaking('stake', request, env, cors);
-      if (method === 'POST' && path === '/api/action/claim-yield') return handleStaking('claim-yield', request, env, cors);
-      if (method === 'POST' && path === '/api/action/unstake') return handleStaking('unstake', request, env, cors);
-      if (method === 'POST' && path === '/api/action/claim-airdrop') return handleStaking('claim-airdrop', request, env, cors);
       if (method === 'GET' && path === '/api/referrals') return handleReferrals(request, env, cors);
 
       // Admin Routes

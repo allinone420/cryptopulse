@@ -81,39 +81,6 @@ export const TOKEN_CONFIG = {
       period: 'Q2 2027', 
       items: ['STON.fi & DeDust.io Liquidity Pools Open', 'CoinGecko & CoinMarketCap Tracking', 'In-App Staking Vaults & Governance', 'CEX Tier-1 Exchange Expansion'] 
     }
-  ],
-  STAKING_POOLS: [
-    { 
-      id: 'flexible_7d', 
-      name: 'Silver Flex Vault', 
-      durationDays: 7, 
-      apy: 18, 
-      minStake: 500, 
-      lockPeriod: '7 Days', 
-      badge: 'Low Risk',
-      multiplier: '1.15x Mining Boost'
-    },
-    { 
-      id: 'diamond_30d', 
-      name: 'Diamond Lock Vault', 
-      durationDays: 30, 
-      apy: 45, 
-      minStake: 2500, 
-      lockPeriod: '30 Days', 
-      badge: 'Popular',
-      recommended: true,
-      multiplier: '1.45x Mining Boost'
-    },
-    { 
-      id: 'whale_90d', 
-      name: 'Whale Grand Vault', 
-      durationDays: 90, 
-      apy: 92, 
-      minStake: 10000, 
-      lockPeriod: '90 Days', 
-      badge: 'Max APY',
-      multiplier: '2.0x Mining Boost'
-    }
   ]
 };
 

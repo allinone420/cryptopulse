@@ -40,8 +40,7 @@ export default function App() {
   const { 
     user, loading, syncing, authError, isAuthenticated, retryAuth,
     tap, levelUp, buyCard, setUser, settings, myReferrals,
-    upgradeBoost, fullRefill, claimCipher, claimCombo, claimDailyReward, verifyWallet,
-    stakeTokens, claimStakingYield, unstakeTokens, claimAirdropTokens
+    upgradeBoost, fullRefill, claimCipher, claimCombo, claimDailyReward, verifyWallet
   } = useGame(activeTab, isAdminPath);
 
   // Ban Screen
@@ -976,10 +975,6 @@ export default function App() {
       <TokenLaunchHub
         user={user!}
         onVerifyClick={() => setShowVerificationModal(true)}
-        stakeTokens={stakeTokens}
-        claimStakingYield={claimStakingYield}
-        unstakeTokens={unstakeTokens}
-        claimAirdropTokens={claimAirdropTokens}
       />
     </div>
   );
