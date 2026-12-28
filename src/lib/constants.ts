@@ -44,7 +44,7 @@ export const TOKEN_CONFIG = {
   TOTAL_SUPPLY: 10000000000, // 10 Billion $SATO
   ESTIMATED_LISTING_PRICE_USD: 0.0005, // $0.0005 realistic initial listing price
   TGE_TARGET_TIMESTAMP: Date.parse('2027-02-16T00:00:00Z'), // Fixed TGE target timestamp (adjust before launch)
-  NETWORK: 'TON Blockchain (Jetton Standard)',
+  NETWORK: 'TON Network',
   DEX_PARTNERS: ['STON.fi', 'DeDust.io'],
   TOKENOMICS: [
     { label: 'Community Airdrop', percentage: 60, tokens: 6000000000, color: '#f3ba2f', desc: 'Direct reward to players based on activity, PPH & verification' },
@@ -71,14 +71,14 @@ export const TOKEN_CONFIG = {
       phase: 3, 
       title: 'Phase 3: Snapshot & Token Generation (TGE)', 
       status: 'upcoming', 
-      period: 'Q3 2026', 
+      period: 'Q1 2027', 
       items: ['Final In-Game Balances Snapshot', '$SATO Jetton Smart Contract Deployment', 'On-Chain Token Claiming Activation', 'Community Distribution Initiation'] 
     },
     { 
       phase: 4, 
       title: 'Phase 4: DEX Listing & Staking Ecosystem', 
       status: 'upcoming', 
-      period: 'Q4 2026', 
+      period: 'Q2 2027', 
       items: ['STON.fi & DeDust.io Liquidity Pools Open', 'CoinGecko & CoinMarketCap Tracking', 'In-App Staking Vaults & Governance', 'CEX Tier-1 Exchange Expansion'] 
     }
   ],

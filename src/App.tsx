@@ -11,6 +11,7 @@ import { TonConnectButton, useTonConnectUI, useTonWallet } from '@tonconnect/ui-
 import { LeaderboardEntry, AdTask } from './types/game';
 import AdminPanel from './components/AdminPanel';
 import TokenLaunchHub from './components/TokenLaunchHub';
+import { AppToast, showToast } from './components/Toast';
 import { cfFetch, getTzOffsetMinutes } from './lib/cfApi';
 
 export default function App() {
@@ -57,8 +58,8 @@ export default function App() {
             <Lock size={48} className="relative z-10" />
           </div>
           <div>
-            <h1 className="text-4xl font-black italic uppercase tracking-tighter text-red-500 leading-none">Access<br/>Terminated</h1>
-            <p className="text-text-secondary text-sm mt-4 italic leading-relaxed px-2">Your account has been permanently restricted due to suspicious activity or violation of our terms of service.</p>
+            <h1 className="text-4xl font-black uppercase tracking-tighter text-red-500 leading-none">Access<br/>Terminated</h1>
+            <p className="text-text-secondary text-sm mt-4 leading-relaxed px-2">Your account has been permanently restricted due to suspicious activity or violation of our terms of service.</p>
           </div>
           <div className="w-16 h-1 bg-white/5 rounded-full" />
           <div className="flex flex-col gap-1">
@@ -195,11 +196,23 @@ export default function App() {
     return lastResult;
   };
 
+  const formatWalletError = (err: any): string => {
+    const raw = String(err?.message || err || 'Transaction failed').trim();
+    const lower = raw.toLowerCase();
+    if (lower.includes('no enough funds') || lower.includes('insufficient')) {
+      return 'Insufficient balance. You need at least ~0.12 GRAM (0.1 fee + gas).';
+    }
+    if (lower.includes('user reject') || lower.includes('canceled') || lower.includes('cancelled')) {
+      return 'Transaction canceled. Please try again to verify your account.';
+    }
+    return raw.replace(/^\[TON_CONNECT_SDK_ERROR\]\s*\w*:\s*/i, '').replace(/^Request to the wallet contains errors\.\s*/i, '') || 'Transaction failed. Please try again.';
+  };
+
   const handleRecheckVerification = async () => {
     const connectedAddress = wallet?.account?.address || tonConnectUI.account?.address || user?.walletAddress || '';
     if (!connectedAddress) {
       hapticNotification('error');
-      alert("Please connect your TON wallet first using the button at the top!");
+      showToast('Please connect your TON wallet first using the button at the top.', 'error');
       return;
     }
 
@@ -215,13 +228,13 @@ export default function App() {
         });
         setShowVerificationModal(false);
         hapticNotification('success');
-        alert("On-Chain GRAM Verification Confirmed! Your account is now verified.");
+        showToast('On-chain GRAM verification confirmed! Your account is verified.', 'success');
       } else {
         hapticNotification('error');
-        alert(result?.error || "Payment not confirmed on blockchain yet. Please try again in a few seconds.");
+        showToast(result?.error || 'Payment not confirmed yet. Please wait a few seconds and retry.', 'info', 4500);
       }
     } catch (err: any) {
-      alert(err?.message || "Verification check failed. Please try again.");
+      showToast(err?.message || 'Verification check failed. Please try again.', 'error');
     } finally {
       setIsVerifying(false);
     }
@@ -231,7 +244,7 @@ export default function App() {
     const connectedAddress = wallet?.account?.address || tonConnectUI.account?.address || '';
     if (!connectedAddress) {
       hapticNotification('error');
-      alert("Please connect your TON wallet first using the button at the top!");
+      showToast('Please connect your TON wallet first using the button at the top.', 'error');
       return;
     }
 
@@ -260,21 +273,19 @@ export default function App() {
         });
         setShowVerificationModal(false);
         hapticNotification('success');
-        alert("Official On-Chain GRAM Verification Successful! Your account is now verified.");
+        showToast('On-chain GRAM verification successful! Your account is verified.', 'success');
       } else {
-        alert(
+        showToast(
           verifyResult?.error ||
-            "Transaction sent! It is still confirming on the TON network. Tap 'Already Paid? Re-check Payment' in a moment."
+            "Transaction sent! Tap 'Already Paid? Re-check Payment' once confirmed.",
+          'info',
+          5000
         );
       }
     } catch (err: any) {
       console.error("Verification failed:", err);
-      const errorMsg = err?.message || err?.toString() || "Unknown error";
-      if (errorMsg.toLowerCase().includes('user reject') || errorMsg.toLowerCase().includes('canceled')) {
-        alert("Transaction was canceled. Please try again to verify your account.");
-      } else {
-        alert("Transaction failed: " + errorMsg);
-      }
+      hapticNotification('error');
+      showToast(formatWalletError(err), 'error', 4500);
     } finally {
       setIsVerifying(false);
     }
@@ -325,7 +336,7 @@ export default function App() {
   const verifyTelegramJoin = async (taskId: string, _reward: number) => {
     if (!user || verifyingTask) return;
     if (user.completedTasks?.includes(taskId)) {
-      alert("You have already received the reward for this task!");
+      showToast('You have already received the reward for this task.', 'info');
       return;
     }
     setVerifyingTask(taskId);
@@ -337,11 +348,11 @@ export default function App() {
       if (res.user) setUser(res.user);
       fireConfetti({ particleCount: 55, spread: 65, origin: { y: 0.6 } });
       hapticNotification('success');
-      alert("Verification successful! Reward added.");
+      showToast('Verification successful! Reward added.', 'success');
     } catch (err: any) {
       hapticNotification('error');
       const channelDisplayName = settings?.tgChannelId || "@SatoCryp";
-      alert(err?.message || `Join failed or not verified. Please join ${channelDisplayName} channel first!`);
+      showToast(err?.message || `Please join ${channelDisplayName} channel first!`, 'error', 4200);
     } finally {
       setVerifyingTask(null);
     }
@@ -350,7 +361,7 @@ export default function App() {
   const verifyInviteTask = async (taskId: string, reward: number, requiredCount: number) => {
     if (!user || verifyingTask) return;
     if (user.completedTasks?.includes(taskId)) {
-      alert("You have already received the reward for this task!");
+      showToast('You have already received the reward for this task.', 'info');
       return;
     }
     setVerifyingTask(taskId);
@@ -362,10 +373,10 @@ export default function App() {
       if (res.user) setUser(res.user);
       fireConfetti({ particleCount: 55, spread: 65, origin: { y: 0.6 } });
       hapticNotification('success');
-      alert(`Milestone reached! ${(res.reward || reward).toLocaleString()} coins added.`);
+      showToast(`Milestone reached! ${(res.reward || reward).toLocaleString()} coins added.`, 'success');
     } catch (err: any) {
       hapticNotification('error');
-      alert(err?.message || `You need ${requiredCount} friends.`);
+      showToast(err?.message || `You need ${requiredCount} friends.`, 'error');
     } finally {
       setVerifyingTask(null);
     }
@@ -459,7 +470,7 @@ export default function App() {
     
     // Check daily limit for THIS specific ad (local calendar day)
     if (user.adCompletions && user.adCompletions[task.id] && isSameDayTs(user.adCompletions[task.id])) {
-      alert(`You have already watched "${task.title}" today. Come back tomorrow!`);
+      showToast(`You have already watched "${task.title}" today. Come back tomorrow!`, 'info');
       return;
     }
 
@@ -589,26 +600,23 @@ export default function App() {
             className="w-[240px] h-[240px] bg-radial-[circle_at_center,_var(--color-bg-main)_0%,_#1c212b_100%] rounded-full flex items-center justify-center border-[12px] border-accent-gold shadow-[0_0_40px_rgba(243,186,47,0.1)] tap-button-shadow group relative overflow-hidden"
           >
             <div className="absolute inset-0 bg-accent-gold/5 group-active:opacity-20 transition-opacity" />
-            <div className="w-[160px] h-[160px] bg-[#363d4a] rounded-[40px] rotate-45 flex items-center justify-center overflow-hidden relative select-none">
-               <div className="-rotate-45 relative w-full h-full flex items-center justify-center">
-                <img 
-                  src="https://i.ibb.co/0ywpgL4q/logo.webp" 
-                  alt="SatoCryp" 
-                  draggable={false}
-                  onContextMenu={(e) => e.preventDefault()}
-                  onDragStart={(e) => e.preventDefault()}
-                  className="w-full h-full object-cover select-none pointer-events-none opacity-90"
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1621761191319-c6fb62004040?q=80&w=1000&auto=format&fit=crop";
-                  }}
-                />
-                <div
-                  className="absolute inset-0 z-20 bg-transparent select-none"
-                  onContextMenu={(e) => e.preventDefault()}
-                  onDragStart={(e) => e.preventDefault()}
-                />
-               </div>
+            <div className="w-[216px] h-[216px] rounded-full overflow-hidden relative select-none border border-accent-gold/25 bg-[#0c0e13]">
+              <img
+                src="./icon-512.png"
+                alt="SatoCryp"
+                draggable={false}
+                onContextMenu={(e) => e.preventDefault()}
+                onDragStart={(e) => e.preventDefault()}
+                className="w-full h-full object-cover select-none pointer-events-none"
+                onError={(e) => {
+                  (e.target as HTMLImageElement).src = './favicon.png';
+                }}
+              />
+              <div
+                className="absolute inset-0 z-20 bg-transparent select-none"
+                onContextMenu={(e) => e.preventDefault()}
+                onDragStart={(e) => e.preventDefault()}
+              />
             </div>
           </motion.button>
 
@@ -663,7 +671,7 @@ export default function App() {
     const adTasks = (settings?.adTasks || []) as AdTask[];
 
     return (
-      <div className="p-5 flex flex-col gap-8 pb-24 overflow-y-auto max-h-screen">
+      <div className="p-5 flex flex-col gap-8 pb-6">
         {/* Daily Feature Cards */}
         <div className="grid grid-cols-3 gap-3">
           {(() => {
@@ -715,7 +723,7 @@ export default function App() {
           <div className="flex flex-col gap-4">
             <div className="flex items-center gap-2 mb-1">
               <PlayCircle className="text-accent-gold" size={20} />
-              <h2 className="text-xl font-black text-white tracking-tight uppercase italic">Monetization</h2>
+              <h2 className="text-xl font-black text-white tracking-tight uppercase">Watch & Earn</h2>
             </div>
             <div className="grid gap-3">
               {adTasks.map((task) => {
@@ -728,7 +736,7 @@ export default function App() {
                       </div>
                       <div>
                         <h4 className="text-white font-bold text-sm leading-tight mb-1">{task.title}</h4>
-                        <div className="flex items-center gap-1.5 text-accent-gold text-xs font-black italic">
+                        <div className="flex items-center gap-1.5 text-accent-gold text-xs font-black">
                            +{task.reward.toLocaleString()} <Coins size={12} />
                         </div>
                       </div>
@@ -751,7 +759,7 @@ export default function App() {
         <div className="flex flex-col gap-4">
           <div className="flex items-center gap-2 mb-1">
             <Users className="text-accent-gold" size={20} />
-            <h2 className="text-xl font-black text-white tracking-tight uppercase italic">Social Tasks</h2>
+            <h2 className="text-xl font-black text-white tracking-tight uppercase">Social Tasks</h2>
           </div>
           <div className="grid gap-3">
             {TASKS.filter(t => t.type !== 'ads').map((task) => {
@@ -764,7 +772,7 @@ export default function App() {
                     </div>
                     <div>
                       <h4 className="text-white font-bold text-sm leading-tight mb-1">{task.title}</h4>
-                      <div className="flex items-center gap-1.5 text-accent-gold text-xs font-black italic">
+                      <div className="flex items-center gap-1.5 text-accent-gold text-xs font-black">
                          +{task.reward.toLocaleString()} <Coins size={12} />
                       </div>
                     </div>
@@ -903,7 +911,7 @@ export default function App() {
                 </div>
               ))
             ) : (
-              <div className="p-10 text-center text-text-secondary text-xs italic">
+              <div className="p-10 text-center text-text-secondary text-xs">
                 No friends found yet. Share your link!
               </div>
             )}
@@ -915,7 +923,7 @@ export default function App() {
 
   const renderLeaders = () => (
     <div className="p-5 flex flex-col gap-4 pb-6">
-      <h2 className="text-2xl font-bold text-white tracking-tight italic uppercase">Global Elite</h2>
+      <h2 className="text-2xl font-bold text-white tracking-tight uppercase">Global Elite</h2>
       <div className="bg-card-bg rounded-2xl border border-white/5 overflow-hidden shadow-xl flex flex-col mb-2">
         <div className="p-4 bg-white/5 flex justify-between items-center text-[10px] uppercase font-bold text-text-secondary tracking-widest">
           <span>Rank / Player</span>
@@ -938,13 +946,13 @@ export default function App() {
                     <p className="text-[9px] text-accent-gold uppercase font-black tracking-wide">Lvl {leader.level}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 font-black text-sm text-accent-gold italic">
+                <div className="flex items-center gap-1 font-black text-sm text-accent-gold">
                   {Math.floor(leader.coins).toLocaleString()} <Coins size={12} />
                 </div>
               </div>
             ))
           ) : (
-            <div className="p-10 text-center text-text-secondary text-sm italic">
+            <div className="p-10 text-center text-text-secondary text-sm">
               No players found yet.
             </div>
           )}
@@ -953,9 +961,9 @@ export default function App() {
         <div className="p-4 bg-accent-gold/20 border-t border-accent-gold/40 flex items-center justify-between">
            <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-accent-gold text-black flex items-center justify-center font-black text-[10px]">YOU</div>
-              <p className="text-sm font-black text-white italic">{user?.username}</p>
+              <p className="text-sm font-black text-white">{user?.username}</p>
             </div>
-            <div className="flex items-center gap-1 font-black text-sm text-accent-gold italic">
+            <div className="flex items-center gap-1 font-black text-sm text-accent-gold">
               {Math.floor(user?.coins || 0).toLocaleString()} <Coins size={12} />
             </div>
         </div>
@@ -964,7 +972,7 @@ export default function App() {
   );
 
   const renderAirdrop = () => (
-    <div className="h-full overflow-y-auto no-scrollbar">
+    <div className="w-full">
       <TokenLaunchHub
         user={user!}
         onVerifyClick={() => setShowVerificationModal(true)}
@@ -987,12 +995,12 @@ export default function App() {
             <div className="bg-[#1a1a1a] rounded-2xl border border-white/5 p-3 flex flex-col items-center text-center shadow-md">
               <TrendingUp size={18} className="text-accent-gold mb-1" />
               <span className="text-[9px] uppercase font-bold text-text-secondary tracking-widest">Profit per hour</span>
-              <span className="text-md font-black text-white italic">+{totalProfitPerHour.toLocaleString()}</span>
+              <span className="text-md font-black text-white">+{totalProfitPerHour.toLocaleString()}</span>
             </div>
             <div className="bg-[#1a1a1a] rounded-2xl border border-white/5 p-3 flex flex-col items-center text-center shadow-md">
               <Clock size={18} className="text-accent-blue mb-1" />
               <span className="text-[9px] uppercase font-bold text-text-secondary tracking-widest">Offline Limit</span>
-              <span className="text-md font-black text-white italic">3 Hours</span>
+              <span className="text-md font-black text-white">3 Hours</span>
             </div>
           </div>
 
@@ -1229,8 +1237,8 @@ export default function App() {
               </div>
 
               <div>
-                <h2 className="text-2xl font-black italic text-white uppercase tracking-tighter">Identity Verification</h2>
-                <p className="text-text-secondary text-[11px] mt-2 px-4 italic leading-relaxed">To ensure an authentic distribution and filter out bot activity, an official on-chain transaction is required.</p>
+                <h2 className="text-2xl font-black text-white uppercase tracking-tight">Identity Verification</h2>
+                <p className="text-text-secondary text-[11px] mt-2 px-4 leading-relaxed">To ensure an authentic distribution and filter out bot activity, an official on-chain transaction is required.</p>
               </div>
 
               <div className="w-full bg-black/40 rounded-3xl border border-white/5 p-5 flex flex-col gap-4">
@@ -1243,7 +1251,7 @@ export default function App() {
                       >
                         <Wallet size={16} /> Connect TON Wallet
                       </button>
-                      <p className="text-[9px] text-zinc-400 italic">Tap to open TON Connect & link your wallet instantly.</p>
+                      <p className="text-[9px] text-zinc-400">Tap to open TON Connect & link your wallet instantly.</p>
                    </div>
                  ) : (
                    <>
@@ -1261,7 +1269,7 @@ export default function App() {
                      <div className="flex flex-col gap-2 items-start">
                         <p className="text-[10px] text-text-secondary uppercase font-black tracking-widest ml-1">Current Wallet</p>
                         <div className="w-full bg-white/5 p-3 rounded-xl border border-white/10 flex items-center justify-between gap-3 group">
-                           <p className="text-[10px] font-mono text-white/60 truncate italic">{wallet?.account?.address || tonConnectUI.account?.address}</p>
+                           <p className="text-[10px] font-mono text-white/60 truncate">{wallet?.account?.address || tonConnectUI.account?.address}</p>
                            <CheckCircle2 size={14} className="text-green-400" />
                         </div>
                      </div>
@@ -1334,7 +1342,7 @@ export default function App() {
                 return (
                   <>
                     <div>
-                      <h2 className="text-2xl font-black italic text-white uppercase tracking-tighter">Daily Bonus!</h2>
+                      <h2 className="text-2xl font-black text-white uppercase tracking-tight">Daily Bonus!</h2>
                       <p className="text-white/60 text-sm">Day {displayStreak + 1} Continuous Streak</p>
                     </div>
                     
@@ -1521,7 +1529,7 @@ export default function App() {
                 Rank Up Achieved!
               </span>
 
-              <h2 className="text-2xl font-black italic text-white mb-1 uppercase tracking-wider">
+              <h2 className="text-2xl font-black text-white mb-1 uppercase tracking-wider">
                 {upgradedLevelInfo.name}
               </h2>
               <p className="text-text-secondary text-xs mb-6">
@@ -1579,7 +1587,7 @@ export default function App() {
                 Card Upgraded!
               </span>
 
-              <h2 className="text-2xl font-black italic text-white mb-1 uppercase tracking-wider">
+              <h2 className="text-2xl font-black text-white mb-1 uppercase tracking-wider">
                 {upgradedCardInfo.name}
               </h2>
               <p className="text-text-secondary text-xs mb-6">
@@ -1627,7 +1635,7 @@ export default function App() {
                 Action Required
               </span>
 
-              <h2 className="text-xl font-black italic text-white mb-2 uppercase tracking-wider">
+              <h2 className="text-xl font-black text-white mb-2 uppercase tracking-wider">
                 {adAlertMessage.title}
               </h2>
               <p className="text-text-secondary text-xs leading-relaxed mb-6">
@@ -1670,7 +1678,7 @@ export default function App() {
                 Boost Upgraded!
               </span>
 
-              <h2 className="text-2xl font-black italic text-white mb-1 uppercase tracking-wider">
+              <h2 className="text-2xl font-black text-white mb-1 uppercase tracking-wider">
                 {upgradedBoostInfo.name}
               </h2>
               <p className="text-text-secondary text-xs mb-6">
@@ -1713,7 +1721,7 @@ export default function App() {
                 Energy Refilled!
               </span>
 
-              <h2 className="text-2xl font-black italic text-white mb-1 uppercase tracking-wider">
+              <h2 className="text-2xl font-black text-white mb-1 uppercase tracking-wider">
                 Full Energy Restored
               </h2>
               <p className="text-text-secondary text-xs mb-6">
@@ -1749,7 +1757,7 @@ export default function App() {
               <div className="w-12 h-1.5 bg-white/10 rounded-full mx-auto mb-8" />
               
               <div className="flex flex-col items-center gap-2 text-center mb-8">
-                <h3 className="text-2xl font-black italic text-white uppercase tracking-tighter">Boost Your Progress</h3>
+                <h3 className="text-2xl font-black text-white uppercase tracking-tight">Boost Your Progress</h3>
                 <p className="text-text-secondary text-sm">Upgrade your stats or refill your energy</p>
               </div>
 
@@ -1821,7 +1829,7 @@ export default function App() {
                           <div className="text-left">
                             <h5 className="text-white font-bold text-sm">{boost.name}</h5>
                             <div className="flex items-center gap-2">
-                               <span className="text-accent-gold text-xs font-black italic">{Math.floor(cost).toLocaleString()} <Coins size={12} className="inline mb-0.5" /></span>
+                               <span className="text-accent-gold text-xs font-black">{Math.floor(cost).toLocaleString()} <Coins size={12} className="inline mb-0.5" /></span>
                                <span className="text-text-secondary text-[10px]">• Lvl {level}</span>
                             </div>
                           </div>
@@ -1862,7 +1870,7 @@ export default function App() {
               </div>
               
               <div>
-                <h2 className="text-2xl font-black italic text-white uppercase tracking-tighter">Daily Cipher</h2>
+                <h2 className="text-2xl font-black text-white uppercase tracking-tight">Daily Cipher</h2>
                 <p className="text-text-secondary text-xs mt-1">Decode the secret word to win big!</p>
               </div>
 
@@ -1944,7 +1952,7 @@ export default function App() {
               </div>
 
               <div>
-                <h2 className="text-2xl font-black italic text-white uppercase tracking-tighter">Daily Combo</h2>
+                <h2 className="text-2xl font-black text-white uppercase tracking-tight">Daily Combo</h2>
                 <p className="text-text-secondary text-xs mt-1">Collect today's special cards</p>
               </div>
 
@@ -1994,6 +2002,7 @@ export default function App() {
           </div>
         )}
       </AnimatePresence>
+      <AppToast />
     </div>
   );
 }

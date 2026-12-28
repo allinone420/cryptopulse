@@ -9,6 +9,7 @@ import { UserData } from '../types/game';
 import { TOKEN_CONFIG, AIRDROP_CONFIG } from '../lib/constants';
 import WebApp from '@twa-dev/sdk';
 import { useTonConnectUI } from '@tonconnect/ui-react';
+import { showToast } from './Toast';
 
 interface TokenLaunchHubProps {
   user: UserData;
@@ -39,6 +40,7 @@ export default function TokenLaunchHub({
   // Claim Modal State
   const [isClaiming, setIsClaiming] = useState(false);
   const [claimStatusMsg, setClaimStatusMsg] = useState<string | null>(null);
+  const [confirmUnstakeId, setConfirmUnstakeId] = useState<string | null>(null);
 
   // Live Countdown State
   const [timeLeft, setTimeLeft] = useState<{ days: number; hours: number; minutes: number; seconds: number }>({
@@ -97,11 +99,11 @@ export default function TokenLaunchHub({
     if (!selectedPool || isStaking) return;
     const amount = parseInt(stakeAmountInput, 10);
     if (isNaN(amount) || amount < selectedPool.minStake) {
-      alert(`Minimum stake amount is ${selectedPool.minStake.toLocaleString()} $SATO`);
+      showToast(`Minimum stake amount is ${selectedPool.minStake.toLocaleString()} $SATO`, 'error');
       return;
     }
     if (amount > availableToStake) {
-      alert(`You only have ${availableToStake.toLocaleString()} $SATO available to stake across vaults!`);
+      showToast(`You only have ${availableToStake.toLocaleString()} $SATO available to stake.`, 'error');
       return;
     }
 
@@ -117,23 +119,23 @@ export default function TokenLaunchHub({
         setStakingStatusMsg(null);
       }, 1500);
     } else {
-      alert(res.message);
+      showToast(res.message, 'error');
     }
   };
 
   // Handle Claim
   const handleClaimSubmit = async () => {
     if (!user.walletAddress && !tonConnectUI.account) {
-      alert("Please connect your TON wallet first using the Connect button!");
+      showToast('Please connect your TON wallet first using the Connect button.', 'error');
       return;
     }
     if (!user.isVerified) {
-      alert("Please complete identity verification to claim your TGE allocation.");
+      showToast('Please complete identity verification to claim your TGE allocation.', 'info');
       onVerifyClick();
       return;
     }
     if (availableToClaim <= 0) {
-      alert("You have already claimed all your available $SATO tokens!");
+      showToast('You have already claimed all your available $SATO tokens!', 'info');
       return;
     }
 
@@ -149,7 +151,7 @@ export default function TokenLaunchHub({
   };
 
   return (
-    <div className="flex flex-col gap-5 w-full pb-28 pt-2">
+    <div className="flex flex-col gap-5 w-full pb-6 pt-2">
       {/* Top Banner & Countdown Header */}
       <div className="bg-gradient-to-b from-[#1c212b] to-[#12161f] border border-white/10 rounded-3xl p-5 mx-4 shadow-xl relative overflow-hidden">
         <div className="absolute top-0 right-0 w-48 h-48 bg-accent-gold/10 rounded-full blur-3xl pointer-events-none" />
@@ -164,7 +166,7 @@ export default function TokenLaunchHub({
 
         <div className="flex items-baseline justify-between mb-4 relative z-10">
           <div>
-            <h2 className="text-2xl font-black text-white tracking-tight uppercase italic">{TOKEN_CONFIG.SYMBOL} Token Launch</h2>
+            <h2 className="text-2xl font-black text-white tracking-tight uppercase">{TOKEN_CONFIG.SYMBOL} Token Launch</h2>
             <p className="text-xs text-text-secondary mt-0.5">Official Token Generation Event & DEX Listing</p>
           </div>
         </div>
@@ -488,23 +490,39 @@ export default function TokenLaunchHub({
                       <button
                         onClick={async () => {
                           const res = await claimStakingYield(pos.poolId);
-                          alert(res.message || 'Yield updated');
+                          showToast(res.message || 'Yield updated', res.success ? 'success' : 'info');
                         }}
                         className="px-3 py-1 bg-accent-gold text-black rounded-lg text-[10px] font-black uppercase tracking-wider hover:opacity-90 active:scale-95"
                       >
                         Claim Yield
                       </button>
-                      <button
-                        onClick={async () => {
-                          if (confirm(`Unstake ${pos.amount.toLocaleString()} $SATO?`)) {
-                            const res = await unstakeTokens(pos.poolId);
-                            alert(res.message);
-                          }
-                        }}
-                        className="px-3 py-1 bg-white/10 text-white rounded-lg text-[10px] font-bold hover:bg-white/20 active:scale-95"
-                      >
-                        Unstake
-                      </button>
+                      {confirmUnstakeId === pos.poolId ? (
+                        <div className="flex gap-1">
+                          <button
+                            onClick={async () => {
+                              setConfirmUnstakeId(null);
+                              const res = await unstakeTokens(pos.poolId);
+                              showToast(res.message, res.success ? 'success' : 'error');
+                            }}
+                            className="flex-1 px-2 py-1 bg-red-500 text-white rounded-lg text-[10px] font-bold active:scale-95"
+                          >
+                            Yes
+                          </button>
+                          <button
+                            onClick={() => setConfirmUnstakeId(null)}
+                            className="flex-1 px-2 py-1 bg-white/10 text-white rounded-lg text-[10px] font-bold active:scale-95"
+                          >
+                            No
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmUnstakeId(pos.poolId)}
+                          className="px-3 py-1 bg-white/10 text-white rounded-lg text-[10px] font-bold hover:bg-white/20 active:scale-95"
+                        >
+                          Unstake
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
